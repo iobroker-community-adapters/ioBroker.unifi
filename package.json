@@ -41,7 +41,7 @@
     "@tsconfig/node22": "^22.0.7",
     "@types/json-logic-js": "^2.0.8",
     "@types/node": "^22.20.5",
-    "glob-parent": "^6.0.2",
+    "glob-parent": "^7.0.0",
     "hosted-git-info": "^10.1.1",
     "json-schema": "^0.4.0",
     "proxyquire": "^2.1.3",
