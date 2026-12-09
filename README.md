@@ -49,14 +49,14 @@ This adapter shows your [UniFi network](https://ui.com/) in ioBroker: which devi
 
 **Filter objects:** entries of objects that should not be created. Clients: name, host name, IP or MAC address; the list can also be used the other way round, as the only clients to create. Devices: name, IP or MAC address. WLANs: name (SSID). Networks: name. Health: subsystem, e.g. `wan`, `www`, `lan`, `wlan`, `vpn`.
 
-**Filter states:** only the selected states are created; if nothing is selected, all states are created. New instances start with a recommended selection for clients and devices, so the object tree stays clear. States that are needed by a selected state are added automatically, e.g. `last_seen_by_uap` / `last_seen_by_usw` for `is_online`.
+**Filter states:** only the selected states are created; if nothing is selected, all states are created. New instances start with a recommended selection for clients and devices, so the object tree stays clear. States that are needed by a selected state are added automatically, e.g. `last_seen_by_uap` / `last_seen_by_usw` for `is_online`, and `unreachable` together with `is_online` or the device `state`.
 
 ## What you get
 | Folder | Content |
 |--------|---------|
 | `unifi.0.<site>.sysinfo` | version, update available |
-| `unifi.0.<site>.clients.<mac>` | one folder per client: `name`, `ip`, `is_online`, `essid`, `signal`, `last_seen`, current traffic (`tx_bytes-r` / `rx_bytes-r`, wired: `wired-…`), WLAN link speed (`tx_rate` / `rx_rate`) … |
-| `unifi.0.<site>.devices.<mac>` | one folder per UniFi device: `state`, `version`, `upgradable`, `uptime`, temperatures and the folders below |
+| `unifi.0.<site>.clients.<mac>` | one folder per client: `name`, `ip`, `is_online`, `unreachable` (the opposite of `is_online`), `essid`, `signal`, `last_seen`, current traffic (`tx_bytes-r` / `rx_bytes-r`, wired: `wired-…`), WLAN link speed (`tx_rate` / `rx_rate`) … |
+| `unifi.0.<site>.devices.<mac>` | one folder per UniFi device: `state`, `unreachable` (offline, unreachable or isolated), `version`, `upgradable`, `uptime`, temperatures and the folders below |
 | `… .devices.<mac>.ports.port_<n>` | one folder per port: `name`, `enable`, `speed`, PoE (`poe_power`, `poe_enabled`, `poe_cycle`) and the configured `settings` of the port |
 | `… .devices.<mac>.statistics` | CPU and memory in %, load average, memory in bytes, uptime |
 | `… .devices.<mac>.radios.<radio>` | one folder per radio of an access point (named *2.4 GHz*, *5 GHz*, *6 GHz*): channel, transmit power, channel utilization |
@@ -182,6 +182,7 @@ Not all data of the API is mirrored into ioBroker. To check the raw data, open t
 - (@Schimi1983) Alarms (removed in UniFi Network 10) and gateway traffic (empty since UniFi Network 11) removed together with their settings
 - (@Schimi1983) Clients: current traffic per second (`tx_bytes-r`, `rx_bytes-r`, wired `wired-tx_bytes-r`, `wired-rx_bytes-r`), WLAN link speed in Mbit/s (`tx_rate`, `rx_rate`) and `powersave_enabled` (#71, #531)
 - (@Schimi1983) Short network errors (console not reachable, connection refused or closed) after a successful refresh are a warning in plain text instead of an error; an error right after the start (wrong IP address or port) or after 3 failed refreshes in a row
+- (@Schimi1983) New state `unreachable` (role `indicator.maintenance.unreach`) for clients and devices, so visualizations and assistants (type detector) recognize the online status; the WAN state `up` has the role `indicator` (connection, not a device) (#1065)
 - (@Schimi1983) While the UniFi Network application restarts (e.g. during an update, HTTP 502/503/504) a warning instead of an error with stack; an error only after 3 failed refreshes in a row
 
 ### 2.0.0 (2026-11-08)

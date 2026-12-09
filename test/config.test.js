@@ -163,6 +163,15 @@ describe('states filter', () => {
 
         assert.ok(filter.clients.includes('clients.client.last_seen_by_uap'));
         assert.ok(filter.clients.includes('clients.client.last_seen_by_usw'));
+        assert.ok(filter.clients.includes('clients.client.unreachable'));
+    });
+
+    it('adds unreachable to the device state and the other way round', () => {
+        const byState = adapter.normalizeStatesFilter({ devices: ['devices.device.state'] });
+        const byUnreachable = adapter.normalizeStatesFilter({ devices: ['devices.device.unreachable'] });
+
+        assert.ok(byState.devices.includes('devices.device.unreachable'));
+        assert.ok(byUnreachable.devices.includes('devices.device.state'));
     });
 
     it('adds all states of a required channel', () => {

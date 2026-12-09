@@ -391,6 +391,11 @@
                             "description": "Is online"
                         },
                         {
+                            "label": "unreachable",
+                            "value": "clients.client.unreachable",
+                            "description": "Unreachable"
+                        },
+                        {
                             "label": "is_wired",
                             "value": "clients.client.is_wired",
                             "description": "Is wired"
@@ -694,6 +699,11 @@
                                     "label": "state",
                                     "value": "devices.device.state",
                                     "description": "Device state"
+                                },
+                                {
+                                    "label": "unreachable",
+                                    "value": "devices.device.unreachable",
+                                    "description": "Unreachable"
                                 },
                                 {
                                     "label": "overheating",

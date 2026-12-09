@@ -146,6 +146,40 @@ describe('client status', () => {
         assert.strictEqual(adapter.val(`${c}.both.is_online`), false);
     });
 
+    it('sets unreachable of the devices from the device state', async () => {
+        await adapter.processDevices('default', [
+            { mac: 'aa:bb:cc:00:00:11', name: 'Online', type: 'uap', state: 1 },
+            { mac: 'aa:bb:cc:00:00:12', name: 'Offline', type: 'uap', state: 0 },
+            { mac: 'aa:bb:cc:00:00:13', name: 'Updating', type: 'usw', state: 4 },
+            { mac: 'aa:bb:cc:00:00:14', name: 'Unreachable', type: 'usw', state: 6 },
+            { mac: 'aa:bb:cc:00:00:15', name: 'No state', type: 'usw' },
+        ]);
+
+        const d = 'default.devices';
+        assert.strictEqual(adapter.val(`${d}.aa:bb:cc:00:00:11.unreachable`), false);
+        assert.strictEqual(adapter.val(`${d}.aa:bb:cc:00:00:12.unreachable`), true);
+        assert.strictEqual(adapter.val(`${d}.aa:bb:cc:00:00:13.unreachable`), false);
+        assert.strictEqual(adapter.val(`${d}.aa:bb:cc:00:00:14.unreachable`), true);
+        assert.strictEqual(adapter.objects.has(`unifi.0.${d}.aa:bb:cc:00:00:15.unreachable`), false);
+        assert.strictEqual(
+            adapter.objects.get(`unifi.0.${d}.aa:bb:cc:00:00:11.unreachable`)?.common.role,
+            'indicator.maintenance.unreach',
+        );
+    });
+
+    it('sets unreachable as the inverse of is_online', async () => {
+        const c = 'unifi.0.default.clients';
+        adapter.states.set(`${c}.recent.last_seen_by_uap`, { val: timestamp(10), ack: true });
+        adapter.states.set(`${c}.recent.unreachable`, { val: true, ack: true });
+        adapter.states.set(`${c}.old.last_seen_by_usw`, { val: timestamp(3600), ack: true });
+        adapter.objects.set(`${c}.old.unreachable`, { type: 'state', common: {}, native: {} });
+
+        await adapter.setClientOnlineStatus();
+
+        assert.strictEqual(adapter.val(`${c}.recent.unreachable`), false);
+        assert.strictEqual(adapter.val(`${c}.old.unreachable`), true);
+    });
+
     it('sets is_online of a new client only if the object exists', async () => {
         const c = 'unifi.0.default.clients';
         adapter.states.set(`${c}.withobject.last_seen_by_uap`, { val: timestamp(10), ack: true });
@@ -236,7 +270,7 @@ describe('client status', () => {
         assert.strictEqual(adapter.val(`${wan1}.availability`), 100);
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}`)?.common.name, 'WAN 1');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.ip`)?.common.role, 'info.ip');
-        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator.reachable');
+        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.latency`)?.common.unit, 'ms');
 
         // without connection: no address, no latency and availability
