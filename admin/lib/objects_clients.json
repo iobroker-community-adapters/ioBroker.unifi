@@ -264,6 +264,23 @@
                                 },
                                 "logic": {}
                             },
+                            "clients.client.unreachable": {
+                                "_id": "unreachable",
+                                "type": "state",
+                                "common": {
+                                    "name": "Unreachable",
+                                    "type": "boolean",
+                                    "role": "indicator.maintenance.unreach",
+                                    "read": true,
+                                    "write": false,
+                                    "desc": "Inverse of is_online",
+                                    "def": false
+                                },
+                                "native": {
+                                    "object_id": "clients.client.unreachable"
+                                },
+                                "logic": {}
+                            },
                             "clients.client.is_wired": {
                                 "_id": "is_wired",
                                 "type": "state",

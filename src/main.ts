@@ -166,8 +166,15 @@ const STATES_FILTER_CATEGORIES: StatesFilterCategory[] = [
 
 // States that are always selected together with another state: [state, required states or channels]
 const STATE_DEPENDENCIES: [string, string[]][] = [
-    // is_online is calculated from the last seen timestamps
-    ['clients.client.is_online', ['clients.client.last_seen_by_uap', 'clients.client.last_seen_by_usw']],
+    // is_online is calculated from the last seen timestamps; unreachable is its inverse for the type detector
+    [
+        'clients.client.is_online',
+        ['clients.client.last_seen_by_uap', 'clients.client.last_seen_by_usw', 'clients.client.unreachable'],
+    ],
+    ['clients.client.unreachable', ['clients.client.last_seen_by_uap', 'clients.client.last_seen_by_usw']],
+    // unreachable of the devices is calculated from the device state
+    ['devices.device.state', ['devices.device.unreachable']],
+    ['devices.device.unreachable', ['devices.device.state']],
     // the PoE switch is created for ports with PoE, its value is the PoE mode of the port
     ['devices.device.ports.port.poe_enabled', ['devices.device.ports.port.poe']],
     // the LED override is sent with the device ID
@@ -1059,7 +1066,7 @@ class Unifi extends utils.Adapter {
     }
 
     /**
-     * Update is_online of offline clients
+     * Update is_online and unreachable of offline clients
      */
     private async setClientOnlineStatus(): Promise<void> {
         const wlanStates = await this.getStatesAsync('*.clients.*.last_seen_by_uap');
@@ -1092,21 +1099,31 @@ class Unifi extends utils.Adapter {
                       : NaN;
             if (!isNaN(lastSeen)) {
                 const isOnline = lastSeen - (now - this.settings.updateInterval - this.clients.isOnlineOffset) >= 0;
-                const stateId = key.replace(/last_seen_by_(usw|uap)/gi, 'is_online');
-                const oldState = await this.getStateAsync(stateId);
-
-                if (!oldState) {
-                    // This is the case if the client is new to the adapter with older JS-Controller versions
-                    // Check if object is available and set the value
-                    const oldObject = await this.getForeignObjectAsync(stateId);
-
-                    if (oldObject) {
-                        await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
-                    }
-                } else if (oldState.val !== isOnline) {
-                    await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
-                }
+                await this.setClientStateIfChanged(key.replace(/last_seen_by_(usw|uap)/gi, 'is_online'), isOnline);
+                await this.setClientStateIfChanged(key.replace(/last_seen_by_(usw|uap)/gi, 'unreachable'), !isOnline);
             }
+        }
+    }
+
+    /**
+     * Write a calculated client state only if its value changed
+     *
+     * @param stateId full ID of the state
+     * @param val new value
+     */
+    private async setClientStateIfChanged(stateId: string, val: boolean): Promise<void> {
+        const oldState = await this.getStateAsync(stateId);
+
+        if (!oldState) {
+            // The client is new to the adapter (older JS-Controller versions) or the state is not selected:
+            // only write the value if the object exists
+            const oldObject = await this.getForeignObjectAsync(stateId);
+
+            if (oldObject) {
+                await this.setForeignStateAsync(stateId, { ack: true, val });
+            }
+        } else if (oldState.val !== val) {
+            await this.setForeignStateAsync(stateId, { ack: true, val });
         }
     }
 

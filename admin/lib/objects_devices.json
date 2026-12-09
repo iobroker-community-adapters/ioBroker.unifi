@@ -1766,7 +1766,7 @@
                                             "common": {
                                                 "name": "WAN connected",
                                                 "type": "boolean",
-                                                "role": "indicator.reachable",
+                                                "role": "indicator",
                                                 "read": true,
                                                 "write": false,
                                                 "desc": ""
@@ -1959,7 +1959,7 @@
                                             "common": {
                                                 "name": "WAN connected",
                                                 "type": "boolean",
-                                                "role": "indicator.reachable",
+                                                "role": "indicator",
                                                 "read": true,
                                                 "write": false,
                                                 "desc": ""
@@ -2821,6 +2821,43 @@
                                         ]
                                     },
                                     "value": "state"
+                                }
+                            },
+                            "devices.device.unreachable": {
+                                "type": "state",
+                                "common": {
+                                    "name": "Unreachable",
+                                    "type": "boolean",
+                                    "role": "indicator.maintenance.unreach",
+                                    "read": true,
+                                    "write": false,
+                                    "desc": "Device is offline, unreachable or isolated"
+                                },
+                                "native": {
+                                    "object_id": "devices.device.unreachable"
+                                },
+                                "logic": {
+                                    "_id": {
+                                        "ifNotNull": [
+                                            {
+                                                "var": "state"
+                                            },
+                                            "unreachable",
+                                            null
+                                        ]
+                                    },
+                                    "value": {
+                                        "in": [
+                                            {
+                                                "var": "state"
+                                            },
+                                            [
+                                                0,
+                                                6,
+                                                11
+                                            ]
+                                        ]
+                                    }
                                 }
                             },
                             "devices.device.overheating": {
