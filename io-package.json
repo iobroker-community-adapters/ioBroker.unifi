@@ -254,6 +254,7 @@
         "devices.device.ip",
         "devices.device.mac",
         "devices.device.state",
+        "devices.device.unreachable",
         "devices.device.version",
         "devices.device.upgradable",
         "devices.device.uptime",

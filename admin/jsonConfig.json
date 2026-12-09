@@ -696,6 +696,11 @@
                                     "description": "Device state"
                                 },
                                 {
+                                    "label": "unreachable",
+                                    "value": "devices.device.unreachable",
+                                    "description": "Unreachable"
+                                },
+                                {
                                     "label": "overheating",
                                     "value": "devices.device.overheating",
                                     "description": "Overheating"

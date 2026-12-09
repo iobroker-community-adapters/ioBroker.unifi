@@ -179,6 +179,9 @@ const STATES_FILTER_CATEGORIES: StatesFilterCategory[] = [
 const STATE_DEPENDENCIES: [string, string[]][] = [
     // is_online is calculated from the last seen timestamps
     ['clients.client.is_online', ['clients.client.last_seen_by_uap', 'clients.client.last_seen_by_usw']],
+    // unreachable of the devices is calculated from the device state
+    ['devices.device.state', ['devices.device.unreachable']],
+    ['devices.device.unreachable', ['devices.device.state']],
     // the PoE switch is created for ports with PoE, its value is the PoE mode of the port
     ['devices.device.ports.port.poe_enabled', ['devices.device.ports.port.poe']],
     // the LED override is sent with the device ID
