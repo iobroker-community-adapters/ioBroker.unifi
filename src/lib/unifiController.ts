@@ -52,6 +52,12 @@ export class UnifiApiError extends Error {
     }
 }
 
+/**
+ * Message of the error for an answer that is no JSON, e.g. the HTML page of UniFi OS
+ * while the network application starts
+ */
+export const NO_JSON_ANSWER = 'the answer of the network application is no JSON';
+
 /** Methods with a payload are sent as POST, unless PUT is requested (like node-unifi) */
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -65,7 +71,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
  * - no extra request per call to check the session (node-unifi requested `/api/users/self` every time)
  * - no dependency on axios and the cookie libraries
  */
-// @KI_HINWEIS: The session handling is left to the adapter on purpose: a 401 is thrown, the adapter drops the cached
+// The session handling is left to the adapter on purpose: a 401 is thrown, the adapter drops the cached
 // controllers and logs in again once (see isAuthenticationError() in main.ts).
 export class Controller {
     private readonly opts: Required<Omit<ControllerOptions, 'username' | 'password' | 'apiKey'>> &
@@ -177,6 +183,11 @@ export class Controller {
         }
         if (body === undefined || body === null) {
             throw new UnifiApiError('empty response data', { status: response.status, data: body });
+        }
+        if (typeof body === 'string') {
+            // UniFi OS answers with an HTML page (status 200) while the network application starts, e.g. right
+            // after a restart or update. The data of the API is always JSON, so that is no valid answer.
+            throw new UnifiApiError(NO_JSON_ANSWER, { status: response.status, data: body });
         }
         if (typeof body === 'object' && body.meta !== undefined) {
             if (body.meta.rc === 'ok') {

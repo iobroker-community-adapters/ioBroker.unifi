@@ -164,6 +164,13 @@ describe('refresh reliability', () => {
         assert.deepStrictEqual(adapter.scheduleNextUpdate.lastCall.args, [15 * 60 * 1000]);
     });
 
+    it('rejects sites that are no list instead of failing with data.map', async () => {
+        const adapter = createAdapter();
+        const controller = { getSites: sinon.stub().resolves({ error: 'not ready' }) };
+
+        await assert.rejects(adapter.fetchSites(controller), /^Error: fetchSites: Returned data is not in valid format/);
+    });
+
     it('does not start overlapping refreshes', async () => {
         const adapter = createAdapter();
         adapter.updateInProgress = true;

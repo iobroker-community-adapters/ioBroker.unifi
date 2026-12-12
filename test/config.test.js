@@ -178,7 +178,7 @@ describe('object definitions', () => {
     }
     const states = definitions.filter(([, definition]) => definition.type === 'state');
 
-    // @KI_HINWEIS: "state" is the generic fallback of ioBroker. It is only allowed where no specific role exists.
+    // "state" is the generic fallback of ioBroker. It is only allowed where no specific role exists.
     const GENERIC_ROLE_ALLOWED = ['devices.device.led_override'];
     const UNITS = ['B', 'B/s', 'Mbit/s', 'kbit/s', '%', 's', 'min', 'ms', '°C', 'W', 'V', 'mA', 'dB', 'dBm', 'MB', 'pkts/s'];
 
