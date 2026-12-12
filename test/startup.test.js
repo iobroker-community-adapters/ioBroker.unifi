@@ -5,6 +5,7 @@
 const assert = require('node:assert');
 const sinon = require('sinon');
 const { createAdapter } = require('./lib/adapterMock');
+const { NO_JSON_ANSWER } = require('../build/lib/unifiController');
 
 const LOGIN = { controllerIp: '192.168.1.1', controllerUsername: 'user', controllerPassword: 'secret' };
 
@@ -184,6 +185,18 @@ describe('error handling', () => {
         assert.deepStrictEqual(loggedError(err), [
             '[test site default] the UniFi Network application is still not available (502: Bad Gateway), 3 refreshes in a row. Check the console.',
         ]);
+    });
+
+    it('logs an answer without JSON (network application starts) like a network application that is not available', () => {
+        const err = new Error(NO_JSON_ANSWER);
+        err.response = { status: 200, data: '<!DOCTYPE html><html></html>' };
+
+        adapter.handleError(err, undefined, 'updateUnifiData');
+        sinon.assert.notCalled(adapter.log.error);
+        sinon.assert.calledOnceWithExactly(
+            adapter.log.warn,
+            `[updateUnifiData] the UniFi Network application is not available right now (${NO_JSON_ANSWER}), e.g. during an update or restart. The request is repeated with the next refresh.`,
+        );
     });
 
     it('logs a single timeout as warning without stack, repeated timeouts as error', () => {
