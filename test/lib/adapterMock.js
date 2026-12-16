@@ -50,6 +50,7 @@ class AdapterMock extends EventEmitter {
         this.subscribeStatesAsync = sinon.stub().resolves();
         this.supportsFeature = sinon.stub().returns(false);
         this.getPluginInstance = sinon.stub().returns(null);
+        this.sendTo = sinon.stub();
 
         for (const method of [
             'getObjectAsync',

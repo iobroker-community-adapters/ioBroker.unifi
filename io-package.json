@@ -133,6 +133,10 @@
     "supportCustoms": false,
     "connectionType": "local",
     "dataSource": "poll",
+    "messagebox": true,
+    "supportedMessages": {
+      "health": true
+    },
     "dependencies": [
       {
         "js-controller": ">=6.0.11"

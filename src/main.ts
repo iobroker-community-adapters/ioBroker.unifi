@@ -2,6 +2,7 @@
  * Created with @iobroker/create-adapter v1.17.0
  */
 import * as utils from '@iobroker/adapter-core';
+import { healthFindings, type LoginProblem } from './lib/health';
 import { applyRule } from './lib/jsonLogic';
 import { collectStateIds, loadObjectDefinitions } from './lib/objectDefinitions';
 import { Controller, type AuthMode, type ControllerOptions } from './lib/unifiController';
@@ -307,6 +308,8 @@ class Unifi extends utils.Adapter {
     private gatewayTrafficUnavailable = new Set<string>();
     /** Sites whose controller answered the WAN dashboard with 404, skipped until the next start */
     private wanUnavailable = new Set<string>();
+    /** Why the login failed at the last refresh: reported to the system health of admin until a refresh works */
+    private loginProblem: LoginProblem | null = null;
     private stopped = false;
 
     public constructor(options: Partial<utils.AdapterOptions> = {}) {
@@ -317,6 +320,18 @@ class Unifi extends utils.Adapter {
         this.on('ready', () => this.onReady());
         this.on('stateChange', (id, state) => this.onStateChange(id, state));
         this.on('unload', callback => this.onUnload(callback));
+        this.on('message', obj => this.onMessage(obj));
+    }
+
+    /**
+     * The system health of admin asks with `getHealth`: answered from the last refresh, without asking the controller
+     *
+     * @param obj the message
+     */
+    private onMessage(obj: ioBroker.Message): void {
+        if (obj?.command === 'getHealth' && obj.callback) {
+            this.sendTo(obj.from, obj.command, healthFindings({ loginProblem: this.loginProblem }), obj.callback);
+        }
     }
 
     /**
@@ -642,6 +657,31 @@ class Unifi extends utils.Adapter {
     }
 
     /**
+     * Why the controller did not accept the login, for the system health of admin
+     *
+     * @param err error of the refresh
+     * @returns undefined if the refresh failed for another reason
+     */
+    private loginProblemOf(err: UnifiError): LoginProblem | undefined {
+        const status = err.response?.status;
+        if (this.settings.authMode === 'apiKey') {
+            return status === 401 ? 'apiKey' : undefined;
+        }
+        if (isLoginBlocked(err)) {
+            return 'blocked';
+        }
+        const msg = responseMeta(err)?.msg ?? err.message;
+        const data = err.response?.data;
+        if (msg === 'api.err.Ubic2faTokenRequired' || (typeof data === 'object' && data.code === 'MFA_AUTH_REQUIRED')) {
+            return 'mfa';
+        }
+        if (status === 401 || msg === 'api.err.Invalid' || msg === 'api.err.LoginRequired') {
+            return 'credentials';
+        }
+        return undefined;
+    }
+
+    /**
      * Detect an endpoint the controller does not provide (any more). Newer UniFi
      * Network versions removed e.g. `stat/alarm` and answer with 404 (api.err.NotFound).
      *
@@ -899,6 +939,7 @@ class Unifi extends utils.Adapter {
             successful = true;
             this.consecutiveErrors = 0;
             this.refreshedOnce = true;
+            this.loginProblem = null;
             await this.setDiagnosticState('info.connection', true);
             await this.setDiagnosticState('info.lastSuccessfulRefresh', Date.now());
             await this.setDiagnosticState('info.lastError', failures.join('; '));
@@ -911,6 +952,8 @@ class Unifi extends utils.Adapter {
             await this.setDiagnosticState('info.consecutiveErrors', this.consecutiveErrors);
 
             loginBlocked = this.settings.authMode !== 'apiKey' && isLoginBlocked(err);
+            // a network error says nothing about the login: the last result stays
+            this.loginProblem = this.loginProblemOf(err) ?? this.loginProblem;
             this.handleError(err, undefined, 'updateUnifiData');
         } finally {
             this.updateInProgress = false;
