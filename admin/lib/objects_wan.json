@@ -19,9 +19,22 @@
                     },
                     "logic": {
                         "_id": {
-                            "cleanupForUseAsId": [
+                            "if": [
                                 {
-                                    "var": "id"
+                                    "==": [
+                                        {
+                                            "var": "id"
+                                        },
+                                        "WAN"
+                                    ]
+                                },
+                                "wan1",
+                                {
+                                    "cleanupForUseAsId": [
+                                        {
+                                            "var": "id"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -140,7 +153,7 @@
                                 "common": {
                                     "name": "Connection is up",
                                     "type": "boolean",
-                                    "role": "indicator.reachable",
+                                    "role": "indicator",
                                     "read": true,
                                     "write": false,
                                     "desc": ""
