@@ -4,7 +4,7 @@
 import * as utils from '@iobroker/adapter-core';
 import { applyRule } from './lib/jsonLogic';
 import { collectStateIds, loadObjectDefinitions } from './lib/objectDefinitions';
-import { Controller, type AuthMode, type ControllerOptions } from './lib/unifiController';
+import { Controller, NO_JSON_ANSWER, type AuthMode, type ControllerOptions } from './lib/unifiController';
 import { summarizeWan, WAN_HISTORY_SECONDS, type AggregatedDashboard, type WanSummary } from './lib/wan';
 import type {
     CreatedObject,
@@ -435,7 +435,7 @@ class Unifi extends utils.Adapter {
             const mac = idParts[4];
 
             try {
-                // @KI_HINWEIS: the controllers are cached by the refresh. A command before the first refresh, or after
+                // the controllers are cached by the refresh. A command before the first refresh, or after
                 // resetControllers() (expired session), found no controller and failed with "Cannot read properties
                 // of undefined" (#725). trigger_update is no site.
                 if (idParts[2] !== 'trigger_update') {
@@ -511,7 +511,7 @@ class Unifi extends utils.Adapter {
                 finish();
                 return;
             }
-            // @KI_HINWEIS: a global timer on purpose, the adapter timers may already be cleared during unload
+            // a global timer on purpose, the adapter timers may already be cleared during unload
             timer = setTimeout(finish, LOGOUT_TIMEOUT);
             void Promise.allSettled(controllers.map(controller => controller.logout())).then(finish);
         } catch {
@@ -742,18 +742,18 @@ class Unifi extends utils.Adapter {
     private handleError(err: UnifiError, site: string | undefined, methodName?: string): void {
         const status = err.response?.status;
         if (this.settings.authMode !== 'apiKey' && isLoginBlocked(err)) {
-            // @KI_HINWEIS: UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
+            // UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
             // and limits the login attempts (429 AUTHENTICATION_FAILED_LIMIT_REACHED). No stack and no Sentry report:
             // it is no error of the adapter, the next attempt follows after MAX_BACKOFF_DELAY.
             this.log.error(
                 `The UniFi console blocks the login of the local user for now (too many logins). The adapter tries again in ${MAX_BACKOFF_DELAY / 60000} minutes. If this repeats, check that the user is not used by other systems, or use an API key (UniFi Network → Integrations).`,
             );
-        } else if (status !== undefined && UNAVAILABLE_CODES.includes(status)) {
-            // @KI_HINWEIS: UniFi OS answers 502/503/504 while the network application is not running, e.g. during
+        } else if ((status !== undefined && UNAVAILABLE_CODES.includes(status)) || err.message === NO_JSON_ANSWER) {
+            // UniFi OS answers 502/503/504 while the network application is not running, e.g. during
             // an update or a restart of the application (some minutes). That fixes itself, so it is a warning
             // without stack and Sentry report; only repeated failures are an error.
             const prefix = logPrefix(site, methodName);
-            const detail = `${status}: ${errorDetail(err)}`;
+            const detail = err.message === NO_JSON_ANSWER ? NO_JSON_ANSWER : `${status}: ${errorDetail(err)}`;
             if (this.consecutiveErrors >= REPEATED_FAILURES) {
                 this.log.error(
                     `${prefix}the UniFi Network application is still not available (${detail}), ${this.consecutiveErrors} refreshes in a row. Check the console.`,
@@ -769,7 +769,7 @@ class Unifi extends utils.Adapter {
                 `${logPrefix(site, methodName)}the UniFi controller answered with an internal error (${status}: ${errorDetail(err)}). The request is repeated with the next refresh.`,
             );
         } else if (networkErrorText(err.message)) {
-            // @KI_HINWEIS: the console or the network was away for a moment (restart, update, Wi-Fi of the host …).
+            // the console or the network was away for a moment (restart, update, Wi-Fi of the host …).
             // After a successful refresh that fixes itself, so it is a warning until it repeats. Before the first
             // successful refresh it is most likely a wrong IP address or port, so it is an error right away.
             const prefix = logPrefix(site, methodName);
@@ -786,7 +786,7 @@ class Unifi extends utils.Adapter {
                 this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
             }
         } else if (/^timeout of \d+ms exceeded$/.test(err.message)) {
-            // @KI_HINWEIS: a console under load answers a request now and then too late. That fixes itself with the
+            // a console under load answers a request now and then too late. That fixes itself with the
             // next refresh, so it is a warning without stack and Sentry report; only repeated failures are an error.
             const seconds = Number(/\d+/.exec(err.message)?.[0]) / 1000;
             const prefix = logPrefix(site, methodName);
@@ -937,7 +937,7 @@ class Unifi extends utils.Adapter {
      */
     private async fetchSites(siteController: Controller): Promise<string[]> {
         const data = (await siteController.getSites()) as UnifiSite[] | undefined;
-        if (data === undefined) {
+        if (!Array.isArray(data)) {
             throw new Error(`fetchSites: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         const sites = data.map(s => s.name);
@@ -1060,7 +1060,7 @@ class Unifi extends utils.Adapter {
         const blockedClients = (await this.controllers[site].getBlockedUsers()) as UnifiBlockedClient[] | undefined;
         const blockedMacs = new Set((blockedClients || []).map(client => String(client.mac).toLowerCase()));
 
-        // @KI_HINWEIS: only the clients of this site. The pattern '*.clients.*.blocked' matched all sites,
+        // only the clients of this site. The pattern '*.clients.*.blocked' matched all sites,
         // so with several sites the blocked clients of one site were reset by the refresh of the next one.
         const clientStates = await this.getStatesAsync(`${site}.clients.*.blocked`);
 
@@ -1416,7 +1416,7 @@ class Unifi extends utils.Adapter {
         this.log.debug(`fetchGatewayTraffic ${site}: ${data.length}`);
         this.log.silly(`fetchGatewayTraffic ${site}: ${JSON.stringify(data)}`);
 
-        // @KI_HINWEIS: UniFi Network 11 cleared the statistics and answers with an empty list since then. The request
+        // UniFi Network 11 cleared the statistics and answers with an empty list since then. The request
         // is skipped until the next start, with one message that tells what to switch: with the WAN statistics already
         // on, it is only a hint (info); without them the traffic data is missing completely (warn).
         if (data.length === 0) {
@@ -1473,7 +1473,7 @@ class Unifi extends utils.Adapter {
                 `/v2/api/site/<SITE>/aggregated-dashboard?historySeconds=${WAN_HISTORY_SECONDS}`,
             )) as AggregatedDashboard | undefined;
         } catch (err) {
-            // @KI_HINWEIS: controllers without the v2 dashboard (older UniFi Network versions) answer with 404. The
+            // controllers without the v2 dashboard (older UniFi Network versions) answer with 404. The
             // request is skipped until the next start instead of failing on every refresh.
             if ((err as UnifiError).response?.status === 404) {
                 this.wanUnavailable.add(site);
@@ -1688,7 +1688,7 @@ class Unifi extends utils.Adapter {
                 if (override) {
                     override.poe_mode = poeMode;
                 } else {
-                    // @KI_HINWEIS: a port without override uses the settings of the site. The new entry contains only
+                    // a port without override uses the settings of the site. The new entry contains only
                     // the PoE mode, the other settings of the port stay the defaults (#658, #759).
                     this.log.debug(`switchPoeOfPort: port ${port} has no port_overrides entry, creating one`);
                     portOverrides.push({ port_idx: portIdx, poe_mode: poeMode });

@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const https = require('node:https');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { Controller, UnifiApiError } = require('../build/lib/unifiController');
+const { Controller, NO_JSON_ANSWER, UnifiApiError } = require('../build/lib/unifiController');
 
 const FIXTURES = join(__dirname, 'fixtures');
 
@@ -187,6 +187,24 @@ describe('UniFi client', () => {
             { mac: 'aa' },
         ]);
         assert.strictEqual(server.requests[0].url, '/proxy/network/v2/api/site/default/clients/active');
+    });
+
+    it('throws an error for an answer that is no JSON (HTML page while the network application starts)', async () => {
+        server = await startServer(() => ({ data: '<!DOCTYPE html><html><head><title>UniFi OS</title></head></html>' }));
+        const controller = new Controller({
+            host: '127.0.0.1',
+            port: server.port,
+            authMode: 'apiKey',
+            apiKey: 'k',
+            sslverify: false,
+        });
+
+        await assert.rejects(controller.getSites(), err => {
+            assert.ok(err instanceof UnifiApiError);
+            assert.strictEqual(err.message, NO_JSON_ANSWER);
+            assert.strictEqual(err.response.status, 200);
+            return true;
+        });
     });
 
     it('rejects a self-signed certificate unless SSL errors are ignored', async () => {
