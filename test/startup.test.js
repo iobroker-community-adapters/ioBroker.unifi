@@ -129,6 +129,44 @@ describe('start', () => {
         assert.strictEqual(adapter.timers.size, 0);
         assert.strictEqual(adapter.stopped, true);
     });
+
+    it('logs no error when it is stopped during a refresh', async () => {
+        const adapter = createAdapter();
+        Object.assign(adapter.update, { clients: true, blacklist: false });
+        let answer;
+        adapter.controllers.default = {
+            getSites: async () => [{ name: 'default' }],
+            getClientDevices: () => new Promise(resolve => (answer = resolve)),
+            logout: async () => {},
+        };
+        const refresh = adapter.updateUnifiData(true);
+        while (!answer) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+
+        await new Promise(resolve => adapter.onUnload(resolve));
+        answer([{ mac: 'aa:bb:cc:dd:ee:01', ip: '192.168.1.1' }]);
+        await refresh;
+
+        sinon.assert.notCalled(adapter.log.error);
+        sinon.assert.notCalled(adapter.log.warn);
+    });
+
+    it('does not log in again when the session is ended by the stop', async () => {
+        const adapter = createAdapter();
+        adapter.controllers.default = { logout: async () => {} };
+        adapter.getController = sinon.stub();
+        adapter.performUpdate = sinon.stub().callsFake(async () => {
+            await new Promise(resolve => adapter.onUnload(resolve));
+            throw new Error('api.err.LoginRequired');
+        });
+
+        await adapter.updateUnifiData();
+
+        sinon.assert.calledOnce(adapter.performUpdate);
+        sinon.assert.notCalled(adapter.log.error);
+        assert.strictEqual(adapter.timers.size, 0);
+    });
 });
 
 describe('error handling', () => {

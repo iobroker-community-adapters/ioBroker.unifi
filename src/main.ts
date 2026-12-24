@@ -198,6 +198,18 @@ const FORBIDDEN_CHARS = /[\][*,;'"`<>\\?\s]/g;
 
 const MAC_ADDRESS = /([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})/;
 
+// Fields with access data: WLAN and PPPoE passwords, keys and configurations of VPN networks, device keys (x_...)
+const SECRET_FIELD = /^x_|pass(word|phrase)|secret|psk|pre_?shared|private_?key|api_?key|configuration(_file)?$/i;
+
+/**
+ * Controller data as JSON for the log, without access data: users post their logs in the forum
+ *
+ * @param data data from the controller
+ */
+function toLogText(data: unknown): string {
+    return JSON.stringify(data, (key, value: unknown) => (value && SECRET_FIELD.test(key) ? '***' : value));
+}
+
 interface Settings {
     /** In ms */
     updateInterval: number;
@@ -742,6 +754,11 @@ class Unifi extends utils.Adapter {
      * @param methodName method that failed
      */
     private handleError(err: UnifiError, site: string | undefined, methodName?: string): void {
+        // onUnload() removes the controllers and ends the session, so a request that is still running fails
+        if (this.stopped) {
+            return;
+        }
+
         const status = err.response?.status;
         if (this.settings.authMode !== 'apiKey' && isLoginBlocked(err)) {
             // UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
@@ -890,7 +907,8 @@ class Unifi extends utils.Adapter {
             try {
                 failures = await this.performUpdate(sessionReused);
             } catch (err) {
-                if (!sessionReused || !this.isAuthenticationError(err)) {
+                // After onUnload() the session is ended on purpose, a new login would leave one open on the console
+                if (this.stopped || !sessionReused || !this.isAuthenticationError(err)) {
                     throw err;
                 }
                 this.log.info('UniFi session expired. Re-authenticating.');
@@ -1010,7 +1028,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchClients ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchClients ${site}: ${data.length}`);
-        this.log.silly(`fetchClients ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchClients ${site}: ${toLogText(data)}`);
 
         await this.processClients(site, data as UnifiClient[]);
         await this.processBlockedClients(site);
@@ -1039,7 +1057,7 @@ class Unifi extends utils.Adapter {
         if (this.update.blacklist === false) {
             const siteData = data.filter(item => !isInList(filter, item.mac, item.ip, item.name, item.hostname));
 
-            this.log.silly(`processClients: filtered data: ${JSON.stringify(siteData)}`);
+            this.log.silly(`processClients: filtered data: ${toLogText(siteData)}`);
 
             if (siteData.length > 0) {
                 await this.applyJsonLogic(site, siteData, objects, this.statesFilter.clients);
@@ -1136,7 +1154,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchDevices ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchDevices ${site}: ${data.length}`);
-        this.log.silly(`fetchDevices ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchDevices ${site}: ${toLogText(data)}`);
 
         await this.processDevices(site, data as UnifiDevice[]);
 
@@ -1155,7 +1173,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.devices, item.mac, item.ip, item.name));
 
-        this.log.silly(`processDevices: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processDevices: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.devices);
@@ -1173,7 +1191,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchWlans ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchWlans ${site}: ${data.length}`);
-        this.log.silly(`fetchWlans ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchWlans ${site}: ${toLogText(data)}`);
 
         await this.processWlans(site, data as UnifiNamedItem[]);
 
@@ -1192,7 +1210,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.wlans, item.name));
 
-        this.log.silly(`processWlans: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processWlans: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.wlans);
@@ -1210,7 +1228,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchNetworks ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchNetworks ${site}: ${data.length}`);
-        this.log.silly(`fetchNetworks ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchNetworks ${site}: ${toLogText(data)}`);
 
         await this.processNetworks(site, data as UnifiNamedItem[]);
 
@@ -1229,7 +1247,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.networks, item.name));
 
-        this.log.silly(`processNetworks: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processNetworks: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.networks);
@@ -1830,8 +1848,12 @@ class Unifi extends utils.Adapter {
                             }
                         }
 
-                        // Cleanup _id
-                        obj._id = obj._id.replace(FORBIDDEN_CHARS, '_').toLowerCase();
+                        // Cleanup _id. extendObject() replaces the characters that ioBroker forbids (e.g. an emoji in
+                        // the SSID) by itself, but setState() does not: the values would go to IDs without object.
+                        obj._id = obj._id
+                            .replace(FORBIDDEN_CHARS, '_')
+                            .toLowerCase()
+                            .replace(this.FORBIDDEN_CHARS, '_');
                         const objId = obj._id;
 
                         // Update object if changed

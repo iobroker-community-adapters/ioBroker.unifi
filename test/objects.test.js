@@ -69,6 +69,51 @@ describe('object creation', () => {
         assert.strictEqual(adapter.val(`${id}.hostname`), '1234');
     });
 
+    it('replaces the characters that ioBroker forbids in the IDs, so the values belong to the objects', async () => {
+        const names = ['Home 🏠', 'Schimi’s WLAN', '25°C', 'Büro+Gäste/1'];
+        await adapter.processWlans(
+            'default',
+            names.map((name, i) => ({ _id: `wlan${i}`, name, enabled: true })),
+        );
+
+        const ids = [...adapter.objects.values()].filter(obj => obj.type === 'device').map(obj => obj._id);
+        assert.deepStrictEqual(ids, [
+            'unifi.0.default.wlans.home__',
+            'unifi.0.default.wlans.schimi_s_wlan',
+            'unifi.0.default.wlans.25_c',
+            'unifi.0.default.wlans.büro+gäste/1',
+        ]);
+        assert.deepStrictEqual(
+            [...adapter.states.keys()].filter(id => !adapter.objects.has(id)),
+            [],
+        );
+        assert.strictEqual(adapter.val('default.wlans.home__.enabled'), true);
+    });
+
+    it('logs the controller data without passwords and keys', async () => {
+        const secrets = { x_passphrase: 'secret1', sae_psk: [{ psk: 'secret2' }], x_wan_password: 'secret3' };
+        const vpn = { wireguard_client_preshared_key: 'secret4', openvpn_configuration: 'secret5' };
+        const item = { _id: 'id1', mac: 'aa:bb:cc:dd:ee:01', name: 'Home', ...secrets, ...vpn };
+        adapter.controllers.default = {
+            getClientDevices: sinon.stub().resolves([item]),
+            getBlockedUsers: sinon.stub().resolves([]),
+            getAccessDevices: sinon.stub().resolves([item]),
+            getWLanSettings: sinon.stub().resolves([item]),
+            getNetworkConf: sinon.stub().resolves([item]),
+        };
+
+        for (const method of ['fetchClients', 'fetchDevices', 'fetchWlans', 'fetchNetworks']) {
+            await adapter[method]('default');
+        }
+
+        const lines = adapter.log.silly.getCalls().map(call => call.args[0]);
+        assert.strictEqual(lines.length, 8);
+        for (const line of lines) {
+            assert.match(line, /"name":"Home","x_passphrase":"\*\*\*"/);
+            assert.doesNotMatch(line, /secret\d/);
+        }
+    });
+
     it('creates only the selected states', async () => {
         adapter.statesFilter = adapter.normalizeStatesFilter({ clients: ['clients.client.ip'] });
 

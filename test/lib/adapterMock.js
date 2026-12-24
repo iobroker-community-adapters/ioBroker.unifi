@@ -34,6 +34,8 @@ class AdapterMock extends EventEmitter {
         this.name = options.name;
         this.namespace = `${options.name}.0`;
         this.config = {};
+        // same expression as in js-controller
+        this.FORBIDDEN_CHARS = /[^._\-/ :!#$%&()+=@^{}|~\p{Ll}\p{Lu}\p{Nd}]+/gu;
         /** @type {Map<string, any>} full ID => object */
         this.objects = new Map();
         /** @type {Map<string, {val: any, ack: boolean}>} full ID => state */
