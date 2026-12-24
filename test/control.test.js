@@ -66,9 +66,19 @@ describe('control states', () => {
         const id = `unifi.0.default.devices.${MAC}.led_override`;
         adapter.states.set(`unifi.0.default.devices.${MAC}.device_id`, { val: 'dev1', ack: true });
         adapter.states.set(id, { val: 'off', ack: false });
-        controller.getAccessDevices.resolves([{ mac: MAC, device_id: 'dev1', led_override: 'off' }]);
 
         await write(`devices.${MAC}.led_override`, 'off');
+
+        assert.deepStrictEqual(adapter.states.get(id), { val: 'off', ack: true });
+        // the devices are not read, the states of other LEDs may still wait for their commands
+        sinon.assert.notCalled(controller.getAccessDevices);
+
+        // rejected command: the next refresh writes the value of the controller back
+        controller.setLEDOverride.rejects(new Error('api.err.NoPermission'));
+        adapter.states.set(id, { val: 'on', ack: false });
+        await write(`devices.${MAC}.led_override`, 'on');
+        assert.deepStrictEqual(adapter.states.get(id), { val: 'on', ack: false });
+        await adapter.processDevices('default', [{ mac: MAC, device_id: 'dev1', led_override: 'off' }]);
 
         assert.deepStrictEqual(adapter.states.get(id), { val: 'off', ack: true });
     });

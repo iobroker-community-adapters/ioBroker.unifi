@@ -482,8 +482,9 @@ class Unifi extends utils.Adapter {
                     this.log.info(`onStateChange: override led to '${state.val}' (device: ${deviceId.val})`);
 
                     await this.controllers[site].setLEDOverride(String(deviceId.val), String(state.val));
-                    // Confirms the state now, the next refresh may be a long time away
-                    await this.fetchDevices(site);
+                    // Only this state is confirmed. Reading all devices now would write the old values of other LEDs
+                    // back whose commands are still on the way, e.g. when a script switches off all LEDs at once.
+                    await this.setStateAsync(id, { val: String(state.val), ack: true });
                 } else if (idParts[5] === 'restart') {
                     this.log.info(`onStateChange: restart device '${mac}'`);
 
