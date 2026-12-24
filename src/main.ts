@@ -67,6 +67,9 @@ const FETCH_METHODS: [UpdateKey, FetchMethod][] = [
 
 // Upper limit for the delay between refreshes after consecutive failures
 const MAX_BACKOFF_DELAY = 15 * 60 * 1000;
+// After this time is_online is written again although it did not change. Admin reports a device without
+// a new value for 25 h as silent sensor, e.g. a phone that is not at home.
+const PRESENCE_REFRESH = 12 * 60 * 60 * 1000;
 /** From this number of failed refreshes in a row a timeout is logged as error instead of warning */
 const REPEATED_FAILURES = 3;
 // HTTP status of UniFi OS while the network application does not run (update, restart)
@@ -424,6 +427,8 @@ class Unifi extends utils.Adapter {
                 this.log.debug(`controller = ${this.settings.controllerIp}:${this.settings.controllerPort}`);
                 this.log.debug(`authentication = ${this.settings.authMode}`);
                 this.log.debug(`updateInterval = ${this.settings.updateInterval / 1000}`);
+
+                await this.updateClientRoles();
 
                 // Start main function
                 void this.updateUnifiData();
@@ -1084,6 +1089,20 @@ class Unifi extends utils.Adapter {
     }
 
     /**
+     * Absent clients are not in the data of the controller, so their objects would keep the role of version 2.0.0
+     * and admin would go on reporting them as unreachable devices.
+     */
+    private async updateClientRoles(): Promise<void> {
+        const objects = await this.getForeignObjectsAsync(`${this.namespace}.*.clients.*.is_online`, 'state');
+
+        for (const [id, obj] of Object.entries(objects)) {
+            if (obj.common.role === 'indicator.reachable') {
+                await this.extendObjectAsync(id, { common: { role: 'sensor.presence' } });
+            }
+        }
+    }
+
+    /**
      * Function to identify blocked clients and set the correct state
      *
      * @param site name of the site
@@ -1154,7 +1173,7 @@ class Unifi extends utils.Adapter {
                     if (oldObject) {
                         await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
                     }
-                } else if (oldState.val !== isOnline) {
+                } else if (oldState.val !== isOnline || now - oldState.ts > PRESENCE_REFRESH) {
                     await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
                 }
             }

@@ -280,6 +280,20 @@ describe('client status', () => {
         assert.strictEqual(adapter.states.has(`${c}.noobject.is_online`), false);
     });
 
+    it('writes is_online again after 12 hours, so an absent client is no silent sensor', async () => {
+        const c = 'unifi.0.default.clients';
+        const hour = 3600 * 1000;
+        adapter.states.set(`${c}.old.last_seen_by_uap`, { val: timestamp(48 * 3600), ack: true });
+
+        adapter.states.set(`${c}.old.is_online`, { val: false, ack: true, ts: Date.now() - 11 * hour });
+        await adapter.setClientOnlineStatus();
+        sinon.assert.notCalled(adapter.setForeignStateAsync);
+
+        adapter.states.set(`${c}.old.is_online`, { val: false, ack: true, ts: Date.now() - 13 * hour });
+        await adapter.setClientOnlineStatus();
+        sinon.assert.calledOnceWithExactly(adapter.setForeignStateAsync, `${c}.old.is_online`, { ack: true, val: false });
+    });
+
     it('creates the blocked state also for wired clients, reconnect only for wireless clients', async () => {
         await adapter.processClients('default', [
             client(1, { is_wired: true }),
@@ -358,7 +372,7 @@ describe('client status', () => {
         assert.strictEqual(adapter.val(`${wan1}.availability`), 100);
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}`)?.common.name, 'WAN 1');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.ip`)?.common.role, 'info.ip');
-        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator.reachable');
+        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.latency`)?.common.unit, 'ms');
 
         // without connection: no address, no latency and availability

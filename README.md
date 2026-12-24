@@ -165,6 +165,7 @@ Not all data of the API is mirrored into ioBroker. To check the raw data, open t
 - (@Schimi1983) WLANs and networks with special characters in the name (emoji, typographic apostrophe, Chinese characters): their states stayed empty and show the values now. The object IDs do not change
 - (@Schimi1983) Passwords and keys of WLANs, internet connections and VPN are no longer written to the log (log level *silly*)
 - (@Schimi1983) No error message anymore when the instance is stopped during a refresh
+- (@Schimi1983) `is_online` of the clients has the role `sensor.presence` and `up` of the internet connections the role `indicator`, so the system health page of admin no longer reports an absent phone or an unused WAN port as unreachable device
 
 ### 2.0.0 (2026-11-08)
 - (@GermanBluefox) **Breaking change:** 16 states store numbers or booleans instead of text now (PoE power/voltage/current, load average, CPU / memory / uptime of `system-stats`, port settings speed and rates, voucher duration; `full_duplex`, `isolation`, `autoneg` and `stp_port_mode` of the port settings are true/false). History adapters may reject the new type for an existing series (InfluxDB: field type conflict), and scripts that compare these states with text (e.g. `=== 'true'`) have to be adjusted. The object IDs do not change

@@ -78,7 +78,7 @@ Always use `this.setTimeout` / `this.clearTimeout` (adapter-core, auto-cleared o
 
 ### Roles and units
 
-Every state in `admin/lib/objects_*.json` has a specific role of the ioBroker state roles; `state` only where none fits (`led_override`). `test/config.test.js` checks the roles, the unified units (`B`, `B/s`, `Mbit/s`, `kbit/s`, `%`, `s`, `min`, `ms`, `°C`, `W`, `V`, `mA`, `dB`, `dBm`, `MB`, `pkts/s`), writable roles and the names of the fixed channels (translated objects). `statesFilter` in `io-package.json` is the recommended selection for **new** instances (existing ones keep theirs); the tests start with empty filters (all states) in `test/lib/adapterMock.js`.
+Every state in `admin/lib/objects_*.json` has a specific role of the ioBroker state roles; `state` only where none fits (`led_override`). `indicator.reachable` is only for devices that have to be reachable, admin reports them on the system health page: `is_online` of the clients has `sensor.presence`, `up` of the WAN connections has `indicator`. `test/config.test.js` checks the roles, the unified units (`B`, `B/s`, `Mbit/s`, `kbit/s`, `%`, `s`, `min`, `ms`, `°C`, `W`, `V`, `mA`, `dB`, `dBm`, `MB`, `pkts/s`), writable roles and the names of the fixed channels (translated objects). `statesFilter` in `io-package.json` is the recommended selection for **new** instances (existing ones keep theirs); the tests start with empty filters (all states) in `test/lib/adapterMock.js`.
 
 ### Admin configuration
 
