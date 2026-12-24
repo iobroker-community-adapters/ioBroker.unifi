@@ -154,6 +154,7 @@ Not all data of the API is mirrored into ioBroker. To check the raw data, open t
 -->
 ### **WORK IN PROGRESS**
 - (@Schimi1983) Clients: current traffic per second (`tx_bytes-r`, `rx_bytes-r`, wired `wired-tx_bytes-r`, `wired-rx_bytes-r`), WLAN link speed in Mbit/s (`tx_rate`, `rx_rate`) and `powersave_enabled` (#71, #531)
+- (@Schimi1983) The empty folders `voucher_`, `app_` and `cat_` are no longer created without vouchers or DPI data, existing ones are deleted
 - (@Schimi1983) Short network errors (console not reachable, connection refused or closed) after a successful refresh are a warning in plain text instead of an error; an error right after the start (wrong IP address or port) or after 3 failed refreshes in a row
 - (@Schimi1983) While the UniFi Network application restarts (e.g. during an update, HTTP 502/503/504) a warning instead of an error with stack; an error only after 3 failed refreshes in a row
 - (@Schimi1983) While the UniFi Network application starts, UniFi OS may answer with an HTML page instead of data: this is a warning like HTTP 502/503 now instead of the error `data.map is not a function` (#730)

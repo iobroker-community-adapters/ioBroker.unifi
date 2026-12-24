@@ -313,6 +313,8 @@ class Unifi extends utils.Adapter {
     private refreshedOnce = false;
     /** Endpoints the controller answered with 404 (`<site>:<method>`), skipped until the adapter restarts */
     private unsupportedEndpoints = new Set<string>();
+    /** Folders without content of older versions that were looked for since the start, see `deleteEmptyFolder()` */
+    private checkedEmptyFolders = new Set<string>();
     /** Created objects without the namespace, to write only changed objects */
     private ownObjects: Record<string, CreatedObject> = {};
     /** Sites whose controller returned no gateway statistics (UniFi Network 11+), skipped until the next start */
@@ -1319,6 +1321,8 @@ class Unifi extends utils.Adapter {
     private async processVouchers(site: string, data: UnifiVoucher[]): Promise<void> {
         const objects = loadObjectDefinitions('vouchers');
 
+        await this.deleteEmptyFolder(`${site}.vouchers.voucher_`);
+
         let siteData = data;
 
         if (this.update.vouchersNoUsed) {
@@ -1362,6 +1366,24 @@ class Unifi extends utils.Adapter {
     }
 
     /**
+     * Up to version 2.0.0 an empty list of the controller created a folder with an empty name, e.g. `voucher_`.
+     * It never contained data and is deleted, once per start.
+     *
+     * @param id ID of the folder without namespace
+     */
+    private async deleteEmptyFolder(id: string): Promise<void> {
+        if (this.checkedEmptyFolders.has(id)) {
+            return;
+        }
+        this.checkedEmptyFolders.add(id);
+
+        if (await this.getObjectAsync(id)) {
+            this.log.debug(`deleting the folder '${id}' without content`);
+            await this.delObjectAsync(id, { recursive: true });
+        }
+    }
+
+    /**
      * Function to fetch dpi
      *
      * @param site name of the site
@@ -1393,6 +1415,9 @@ class Unifi extends utils.Adapter {
      */
     private async processDpi(site: string, data: UnifiDpiStats[]): Promise<void> {
         const objects = loadObjectDefinitions('dpi');
+
+        await this.deleteEmptyFolder(`${site}.dpi.by_app.app_`);
+        await this.deleteEmptyFolder(`${site}.dpi.by_cat.cat_`);
 
         // DPI data has no objects filter
         const siteData = data.filter(item => item);

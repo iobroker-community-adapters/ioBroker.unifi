@@ -159,6 +159,44 @@ describe('object creation', () => {
         assert.strictEqual(adapter.val('default.wlans.guests.enabled'), undefined);
     });
 
+    it('creates no folder for an empty list, but the button for new vouchers', async () => {
+        await adapter.processVouchers('default', []);
+        await adapter.processDpi('default', [{ by_app: [], by_cat: [] }]);
+
+        assert.deepStrictEqual([...adapter.objects.keys()].sort(), [
+            'unifi.0.default.dpi',
+            'unifi.0.default.dpi.by_app',
+            'unifi.0.default.dpi.by_cat',
+            'unifi.0.default.dpi.last_updated',
+            'unifi.0.default.vouchers',
+            'unifi.0.default.vouchers.create_vouchers',
+        ]);
+
+        // the first category and application have the number 0
+        await adapter.processDpi('default', [{ by_app: [{ app: 0, cat: 0 }], by_cat: [{ cat: 0, apps: [0] }] }]);
+        assert.strictEqual(adapter.val('default.dpi.by_app.app_0.app'), 0);
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_0.cat'), 0);
+    });
+
+    it('deletes the folders without content of older versions once', async () => {
+        const folders = ['default.vouchers.voucher_', 'default.dpi.by_app.app_', 'default.dpi.by_cat.cat_'];
+        for (const id of folders) {
+            await adapter.extendObjectAsync(id, { type: 'channel' });
+        }
+
+        for (let i = 0; i < 2; i++) {
+            await adapter.processVouchers('default', [{ code: '1111122222', used: 0 }]);
+            await adapter.processDpi('default', [{ by_app: [{ app: 5, cat: 3 }], by_cat: [{ cat: 3, apps: [5] }] }]);
+        }
+
+        assert.deepStrictEqual(
+            adapter.delObjectAsync.getCalls().map(call => call.args),
+            folders.map(id => [id, { recursive: true }]),
+        );
+        assert.ok(adapter.objects.has('unifi.0.default.vouchers.voucher_1111122222'));
+        assert.ok(adapter.objects.has('unifi.0.default.dpi.by_app.app_5'));
+    });
+
     it('deletes the used vouchers when only unused vouchers are shown', async () => {
         const vouchers = [
             { code: '1111122222', used: 0, quota: 1, duration: 60, status: 'VALID_ONE', create_time: now },
