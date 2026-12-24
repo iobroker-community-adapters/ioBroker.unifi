@@ -163,6 +163,45 @@ describe('control states', () => {
         sinon.assert.calledOnceWithExactly(adapter.updateUnifiData, true);
     });
 
+    it('ignores false for the buttons and confirms them', async () => {
+        adapter.updateUnifiData = sinon.stub().resolves();
+        const buttons = {
+            [`default.devices.${MAC}.restart`]: controller.restartDevice,
+            [`default.devices.${MAC}.port_table.port_3.port_poe_cycle`]: controller.powerCycleSwitchPort,
+            [`default.clients.${MAC}.reconnect`]: controller.reconnectClient,
+            'default.vouchers.create_vouchers': controller.createVouchers,
+            trigger_update: adapter.updateUnifiData,
+        };
+
+        for (const [name, command] of Object.entries(buttons)) {
+            const id = `unifi.0.${name}`;
+
+            await adapter.onStateChange(id, { val: false, ack: false });
+            sinon.assert.notCalled(command);
+            assert.strictEqual(adapter.states.has(id), false, name);
+
+            await adapter.onStateChange(id, { val: true, ack: false });
+            sinon.assert.calledOnce(command);
+            assert.deepStrictEqual(adapter.states.get(id), { val: true, ack: true }, name);
+        }
+    });
+
+    it('confirms a button also if the command failed', async () => {
+        controller.restartDevice.rejects(new Error('api.err.NoPermission'));
+
+        await write(`devices.${MAC}.restart`, true);
+
+        assert.strictEqual(adapter.states.get(`unifi.0.default.devices.${MAC}.restart`).ack, true);
+        sinon.assert.calledOnce(adapter.log.error);
+    });
+
+    it('still switches off with false', async () => {
+        await write(`clients.${MAC}.blocked`, false);
+
+        sinon.assert.calledOnce(controller.unblockClient);
+        sinon.assert.notCalled(adapter.setStateAsync);
+    });
+
     describe('PoE', () => {
         const device = poeMode => ({
             mac: MAC,

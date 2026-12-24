@@ -222,6 +222,9 @@ interface Settings {
     ignoreSSLErrors: boolean;
 }
 
+// Writable states that are buttons
+const BUTTON_ID = /(restart|reconnect|poe_cycle|create_vouchers|trigger_update)$/;
+
 // Time to end the sessions of the local user when the adapter stops
 const LOGOUT_TIMEOUT = 2000;
 
@@ -443,6 +446,13 @@ class Unifi extends utils.Adapter {
      */
     private async onStateChange(id: string, state: ioBroker.State | null | undefined): Promise<void> {
         if (state && !state.ack) {
+            // A button is pressed with true. Visualizations write false when it is released, which must not
+            // restart the device or create the vouchers a second time.
+            const isButton = BUTTON_ID.test(id);
+            if (isButton && !state.val) {
+                return;
+            }
+
             // The state was changed
             const idParts = id.split('.');
             const site = idParts[2];
@@ -494,6 +504,11 @@ class Unifi extends utils.Adapter {
                 }
             } catch (err) {
                 this.handleError(err, site, 'onStateChange');
+            }
+
+            // Also after a failure: the button was processed, the reason is in the log
+            if (isButton && !this.stopped) {
+                await this.setStateAsync(id, { val: true, ack: true });
             }
         }
     }
