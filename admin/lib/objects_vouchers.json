@@ -31,15 +31,23 @@
                     },
                     "logic": {
                         "_id": {
-                            "cleanupForUseAsId": [
+                            "ifNotNull": [
                                 {
-                                    "cat": [
-                                        "voucher_",
+                                    "var": "code"
+                                },
+                                {
+                                    "cleanupForUseAsId": [
                                         {
-                                            "var": "code"
+                                            "cat": [
+                                                "voucher_",
+                                                {
+                                                    "var": "code"
+                                                }
+                                            ]
                                         }
                                     ]
-                                }
+                                },
+                                null
                             ]
                         },
                         "common": {

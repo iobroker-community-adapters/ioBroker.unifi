@@ -63,15 +63,23 @@
                                 },
                                 "logic": {
                                     "_id": {
-                                        "cleanupForUseAsId": [
+                                        "ifNotNull": [
                                             {
-                                                "cat": [
-                                                    "app_",
+                                                "var": "app"
+                                            },
+                                            {
+                                                "cleanupForUseAsId": [
                                                     {
-                                                        "var": "app"
+                                                        "cat": [
+                                                            "app_",
+                                                            {
+                                                                "var": "app"
+                                                            }
+                                                        ]
                                                     }
                                                 ]
-                                            }
+                                            },
+                                            null
                                         ]
                                     },
                                     "common": {
@@ -510,15 +518,23 @@
                                 },
                                 "logic": {
                                     "_id": {
-                                        "cleanupForUseAsId": [
+                                        "ifNotNull": [
                                             {
-                                                "cat": [
-                                                    "cat_",
+                                                "var": "cat"
+                                            },
+                                            {
+                                                "cleanupForUseAsId": [
                                                     {
-                                                        "var": "cat"
+                                                        "cat": [
+                                                            "cat_",
+                                                            {
+                                                                "var": "cat"
+                                                            }
+                                                        ]
                                                     }
                                                 ]
-                                            }
+                                            },
+                                            null
                                         ]
                                     },
                                     "common": {

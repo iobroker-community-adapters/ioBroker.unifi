@@ -45,6 +45,21 @@ describe('object creation', () => {
         assert.strictEqual(adapter.val('default.wlans.home_wifi.security'), 'open');
     });
 
+    it('writes lists only when they changed', async () => {
+        const dpi = apps => [{ by_app: [], by_cat: [{ cat: 5, apps }], last_updated: now }];
+
+        await adapter.processDpi('default', dpi([1, 2]));
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_5.apps'), '[1,2]');
+        const stateWrites = adapter.setStateAsync.callCount;
+
+        await adapter.processDpi('default', dpi([1, 2]));
+        assert.strictEqual(adapter.setStateAsync.callCount, stateWrites);
+
+        await adapter.processDpi('default', dpi([1]));
+        assert.strictEqual(adapter.setStateAsync.callCount, stateWrites + 1);
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_5.apps'), '[1]');
+    });
+
     it('converts the values to the type of the state', async () => {
         await adapter.processClients('default', [client(1, { channel: '36', is_wired: 'true', hostname: 1234 })]);
 
@@ -52,6 +67,51 @@ describe('object creation', () => {
         assert.strictEqual(adapter.val(`${id}.channel`), 36);
         assert.strictEqual(adapter.val(`${id}.is_wired`), true);
         assert.strictEqual(adapter.val(`${id}.hostname`), '1234');
+    });
+
+    it('replaces the characters that ioBroker forbids in the IDs, so the values belong to the objects', async () => {
+        const names = ['Home 🏠', 'Schimi’s WLAN', '25°C', 'Büro+Gäste/1'];
+        await adapter.processWlans(
+            'default',
+            names.map((name, i) => ({ _id: `wlan${i}`, name, enabled: true })),
+        );
+
+        const ids = [...adapter.objects.values()].filter(obj => obj.type === 'device').map(obj => obj._id);
+        assert.deepStrictEqual(ids, [
+            'unifi.0.default.wlans.home__',
+            'unifi.0.default.wlans.schimi_s_wlan',
+            'unifi.0.default.wlans.25_c',
+            'unifi.0.default.wlans.büro+gäste/1',
+        ]);
+        assert.deepStrictEqual(
+            [...adapter.states.keys()].filter(id => !adapter.objects.has(id)),
+            [],
+        );
+        assert.strictEqual(adapter.val('default.wlans.home__.enabled'), true);
+    });
+
+    it('logs the controller data without passwords and keys', async () => {
+        const secrets = { x_passphrase: 'secret1', sae_psk: [{ psk: 'secret2' }], x_wan_password: 'secret3' };
+        const vpn = { wireguard_client_preshared_key: 'secret4', openvpn_configuration: 'secret5' };
+        const item = { _id: 'id1', mac: 'aa:bb:cc:dd:ee:01', name: 'Home', ...secrets, ...vpn };
+        adapter.controllers.default = {
+            getClientDevices: sinon.stub().resolves([item]),
+            getBlockedUsers: sinon.stub().resolves([]),
+            getAccessDevices: sinon.stub().resolves([item]),
+            getWLanSettings: sinon.stub().resolves([item]),
+            getNetworkConf: sinon.stub().resolves([item]),
+        };
+
+        for (const method of ['fetchClients', 'fetchDevices', 'fetchWlans', 'fetchNetworks']) {
+            await adapter[method]('default');
+        }
+
+        const lines = adapter.log.silly.getCalls().map(call => call.args[0]);
+        assert.strictEqual(lines.length, 8);
+        for (const line of lines) {
+            assert.match(line, /"name":"Home","x_passphrase":"\*\*\*"/);
+            assert.doesNotMatch(line, /secret\d/);
+        }
     });
 
     it('creates only the selected states', async () => {
@@ -97,6 +157,44 @@ describe('object creation', () => {
 
         assert.strictEqual(adapter.val('default.wlans.home.enabled'), true);
         assert.strictEqual(adapter.val('default.wlans.guests.enabled'), undefined);
+    });
+
+    it('creates no folder for an empty list, but the button for new vouchers', async () => {
+        await adapter.processVouchers('default', []);
+        await adapter.processDpi('default', [{ by_app: [], by_cat: [] }]);
+
+        assert.deepStrictEqual([...adapter.objects.keys()].sort(), [
+            'unifi.0.default.dpi',
+            'unifi.0.default.dpi.by_app',
+            'unifi.0.default.dpi.by_cat',
+            'unifi.0.default.dpi.last_updated',
+            'unifi.0.default.vouchers',
+            'unifi.0.default.vouchers.create_vouchers',
+        ]);
+
+        // the first category and application have the number 0
+        await adapter.processDpi('default', [{ by_app: [{ app: 0, cat: 0 }], by_cat: [{ cat: 0, apps: [0] }] }]);
+        assert.strictEqual(adapter.val('default.dpi.by_app.app_0.app'), 0);
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_0.cat'), 0);
+    });
+
+    it('deletes the folders without content of older versions once', async () => {
+        const folders = ['default.vouchers.voucher_', 'default.dpi.by_app.app_', 'default.dpi.by_cat.cat_'];
+        for (const id of folders) {
+            await adapter.extendObjectAsync(id, { type: 'channel' });
+        }
+
+        for (let i = 0; i < 2; i++) {
+            await adapter.processVouchers('default', [{ code: '1111122222', used: 0 }]);
+            await adapter.processDpi('default', [{ by_app: [{ app: 5, cat: 3 }], by_cat: [{ cat: 3, apps: [5] }] }]);
+        }
+
+        assert.deepStrictEqual(
+            adapter.delObjectAsync.getCalls().map(call => call.args),
+            folders.map(id => [id, { recursive: true }]),
+        );
+        assert.ok(adapter.objects.has('unifi.0.default.vouchers.voucher_1111122222'));
+        assert.ok(adapter.objects.has('unifi.0.default.dpi.by_app.app_5'));
     });
 
     it('deletes the used vouchers when only unused vouchers are shown', async () => {
@@ -182,6 +280,20 @@ describe('client status', () => {
         assert.strictEqual(adapter.states.has(`${c}.noobject.is_online`), false);
     });
 
+    it('writes is_online again after 12 hours, so an absent client is no silent sensor', async () => {
+        const c = 'unifi.0.default.clients';
+        const hour = 3600 * 1000;
+        adapter.states.set(`${c}.old.last_seen_by_uap`, { val: timestamp(48 * 3600), ack: true });
+
+        adapter.states.set(`${c}.old.is_online`, { val: false, ack: true, ts: Date.now() - 11 * hour });
+        await adapter.setClientOnlineStatus();
+        sinon.assert.notCalled(adapter.setForeignStateAsync);
+
+        adapter.states.set(`${c}.old.is_online`, { val: false, ack: true, ts: Date.now() - 13 * hour });
+        await adapter.setClientOnlineStatus();
+        sinon.assert.calledOnceWithExactly(adapter.setForeignStateAsync, `${c}.old.is_online`, { ack: true, val: false });
+    });
+
     it('creates the blocked state also for wired clients, reconnect only for wireless clients', async () => {
         await adapter.processClients('default', [
             client(1, { is_wired: true }),
@@ -260,7 +372,7 @@ describe('client status', () => {
         assert.strictEqual(adapter.val(`${wan1}.availability`), 100);
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}`)?.common.name, 'WAN 1');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.ip`)?.common.role, 'info.ip');
-        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator.reachable');
+        assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.up`)?.common.role, 'indicator');
         assert.strictEqual(adapter.objects.get(`unifi.0.${wan1}.latency`)?.common.unit, 'ms');
 
         // without connection: no address, no latency and availability

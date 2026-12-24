@@ -67,6 +67,9 @@ const FETCH_METHODS: [UpdateKey, FetchMethod][] = [
 
 // Upper limit for the delay between refreshes after consecutive failures
 const MAX_BACKOFF_DELAY = 15 * 60 * 1000;
+// After this time is_online is written again although it did not change. Admin reports a device without
+// a new value for 25 h as silent sensor, e.g. a phone that is not at home.
+const PRESENCE_REFRESH = 12 * 60 * 60 * 1000;
 /** From this number of failed refreshes in a row a timeout is logged as error instead of warning */
 const REPEATED_FAILURES = 3;
 // HTTP status of UniFi OS while the network application does not run (update, restart)
@@ -198,6 +201,18 @@ const FORBIDDEN_CHARS = /[\][*,;'"`<>\\?\s]/g;
 
 const MAC_ADDRESS = /([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})/;
 
+// Fields with access data: WLAN and PPPoE passwords, keys and configurations of VPN networks, device keys (x_...)
+const SECRET_FIELD = /^x_|pass(word|phrase)|secret|psk|pre_?shared|private_?key|api_?key|configuration(_file)?$/i;
+
+/**
+ * Controller data as JSON for the log, without access data: users post their logs in the forum
+ *
+ * @param data data from the controller
+ */
+function toLogText(data: unknown): string {
+    return JSON.stringify(data, (key, value: unknown) => (value && SECRET_FIELD.test(key) ? '***' : value));
+}
+
 interface Settings {
     /** In ms */
     updateInterval: number;
@@ -209,6 +224,9 @@ interface Settings {
     apiKey: string;
     ignoreSSLErrors: boolean;
 }
+
+// Writable states that are buttons
+const BUTTON_ID = /(restart|reconnect|poe_cycle|create_vouchers|trigger_update)$/;
 
 // Time to end the sessions of the local user when the adapter stops
 const LOGOUT_TIMEOUT = 2000;
@@ -301,6 +319,8 @@ class Unifi extends utils.Adapter {
     private refreshedOnce = false;
     /** Endpoints the controller answered with 404 (`<site>:<method>`), skipped until the adapter restarts */
     private unsupportedEndpoints = new Set<string>();
+    /** Folders without content of older versions that were looked for since the start, see `deleteEmptyFolder()` */
+    private checkedEmptyFolders = new Set<string>();
     /** Created objects without the namespace, to write only changed objects */
     private ownObjects: Record<string, CreatedObject> = {};
     /** Sites whose controller returned no gateway statistics (UniFi Network 11+), skipped until the next start */
@@ -408,6 +428,8 @@ class Unifi extends utils.Adapter {
                 this.log.debug(`authentication = ${this.settings.authMode}`);
                 this.log.debug(`updateInterval = ${this.settings.updateInterval / 1000}`);
 
+                await this.updateClientRoles();
+
                 // Start main function
                 void this.updateUnifiData();
             } else {
@@ -429,6 +451,13 @@ class Unifi extends utils.Adapter {
      */
     private async onStateChange(id: string, state: ioBroker.State | null | undefined): Promise<void> {
         if (state && !state.ack) {
+            // A button is pressed with true. Visualizations write false when it is released, which must not
+            // restart the device or create the vouchers a second time.
+            const isButton = BUTTON_ID.test(id);
+            if (isButton && !state.val) {
+                return;
+            }
+
             // The state was changed
             const idParts = id.split('.');
             const site = idParts[2];
@@ -470,6 +499,9 @@ class Unifi extends utils.Adapter {
                     this.log.info(`onStateChange: override led to '${state.val}' (device: ${deviceId.val})`);
 
                     await this.controllers[site].setLEDOverride(String(deviceId.val), String(state.val));
+                    // Only this state is confirmed. Reading all devices now would write the old values of other LEDs
+                    // back whose commands are still on the way, e.g. when a script switches off all LEDs at once.
+                    await this.setStateAsync(id, { val: String(state.val), ack: true });
                 } else if (idParts[5] === 'restart') {
                     this.log.info(`onStateChange: restart device '${mac}'`);
 
@@ -477,6 +509,11 @@ class Unifi extends utils.Adapter {
                 }
             } catch (err) {
                 this.handleError(err, site, 'onStateChange');
+            }
+
+            // Also after a failure: the button was processed, the reason is in the log
+            if (isButton && !this.stopped) {
+                await this.setStateAsync(id, { val: true, ack: true });
             }
         }
     }
@@ -740,6 +777,11 @@ class Unifi extends utils.Adapter {
      * @param methodName method that failed
      */
     private handleError(err: UnifiError, site: string | undefined, methodName?: string): void {
+        // onUnload() removes the controllers and ends the session, so a request that is still running fails
+        if (this.stopped) {
+            return;
+        }
+
         const status = err.response?.status;
         if (this.settings.authMode !== 'apiKey' && isLoginBlocked(err)) {
             // UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
@@ -888,7 +930,8 @@ class Unifi extends utils.Adapter {
             try {
                 failures = await this.performUpdate(sessionReused);
             } catch (err) {
-                if (!sessionReused || !this.isAuthenticationError(err)) {
+                // After onUnload() the session is ended on purpose, a new login would leave one open on the console
+                if (this.stopped || !sessionReused || !this.isAuthenticationError(err)) {
                     throw err;
                 }
                 this.log.info('UniFi session expired. Re-authenticating.');
@@ -1008,7 +1051,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchClients ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchClients ${site}: ${data.length}`);
-        this.log.silly(`fetchClients ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchClients ${site}: ${toLogText(data)}`);
 
         await this.processClients(site, data as UnifiClient[]);
         await this.processBlockedClients(site);
@@ -1037,10 +1080,25 @@ class Unifi extends utils.Adapter {
         if (this.update.blacklist === false) {
             const siteData = data.filter(item => !isInList(filter, item.mac, item.ip, item.name, item.hostname));
 
-            this.log.silly(`processClients: filtered data: ${JSON.stringify(siteData)}`);
+            this.log.silly(`processClients: filtered data: ${toLogText(siteData)}`);
 
             if (siteData.length > 0) {
                 await this.applyJsonLogic(site, siteData, objects, this.statesFilter.clients);
+            }
+        }
+    }
+
+    /**
+     * Absent clients are not in the data of the controller, so their objects would keep the role of version 2.0.0
+     * and admin would go on reporting them as unreachable devices.
+     */
+    private async updateClientRoles(): Promise<void> {
+        const objects = await this.getForeignObjectsAsync(`${this.namespace}.*.clients.*.is_online`, 'state');
+
+        for (const [id, obj] of Object.entries(objects)) {
+            // js-controller does not filter by the pattern, the list also contains states like "up" of the WAN ports
+            if (id.endsWith('.is_online') && obj.common.role === 'indicator.reachable') {
+                await this.extendObjectAsync(id, { common: { role: 'sensor.presence' } });
             }
         }
     }
@@ -1116,7 +1174,7 @@ class Unifi extends utils.Adapter {
                     if (oldObject) {
                         await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
                     }
-                } else if (oldState.val !== isOnline) {
+                } else if (oldState.val !== isOnline || now - oldState.ts > PRESENCE_REFRESH) {
                     await this.setForeignStateAsync(stateId, { ack: true, val: isOnline });
                 }
             }
@@ -1134,7 +1192,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchDevices ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchDevices ${site}: ${data.length}`);
-        this.log.silly(`fetchDevices ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchDevices ${site}: ${toLogText(data)}`);
 
         await this.processDevices(site, data as UnifiDevice[]);
 
@@ -1153,7 +1211,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.devices, item.mac, item.ip, item.name));
 
-        this.log.silly(`processDevices: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processDevices: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.devices);
@@ -1171,7 +1229,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchWlans ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchWlans ${site}: ${data.length}`);
-        this.log.silly(`fetchWlans ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchWlans ${site}: ${toLogText(data)}`);
 
         await this.processWlans(site, data as UnifiNamedItem[]);
 
@@ -1190,7 +1248,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.wlans, item.name));
 
-        this.log.silly(`processWlans: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processWlans: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.wlans);
@@ -1208,7 +1266,7 @@ class Unifi extends utils.Adapter {
             throw new Error(`fetchNetworks ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
         }
         this.log.debug(`fetchNetworks ${site}: ${data.length}`);
-        this.log.silly(`fetchNetworks ${site}: ${JSON.stringify(data)}`);
+        this.log.silly(`fetchNetworks ${site}: ${toLogText(data)}`);
 
         await this.processNetworks(site, data as UnifiNamedItem[]);
 
@@ -1227,7 +1285,7 @@ class Unifi extends utils.Adapter {
         // Process objectsFilter
         const siteData = data.filter(item => !isInList(this.objectsFilter.networks, item.name));
 
-        this.log.silly(`processNetworks: filtered data: ${JSON.stringify(siteData)}`);
+        this.log.silly(`processNetworks: filtered data: ${toLogText(siteData)}`);
 
         if (siteData.length > 0) {
             await this.applyJsonLogic(site, siteData, objects, this.statesFilter.networks);
@@ -1298,6 +1356,8 @@ class Unifi extends utils.Adapter {
     private async processVouchers(site: string, data: UnifiVoucher[]): Promise<void> {
         const objects = loadObjectDefinitions('vouchers');
 
+        await this.deleteEmptyFolder(`${site}.vouchers.voucher_`);
+
         let siteData = data;
 
         if (this.update.vouchersNoUsed) {
@@ -1341,6 +1401,24 @@ class Unifi extends utils.Adapter {
     }
 
     /**
+     * Up to version 2.0.0 an empty list of the controller created a folder with an empty name, e.g. `voucher_`.
+     * It never contained data and is deleted, once per start.
+     *
+     * @param id ID of the folder without namespace
+     */
+    private async deleteEmptyFolder(id: string): Promise<void> {
+        if (this.checkedEmptyFolders.has(id)) {
+            return;
+        }
+        this.checkedEmptyFolders.add(id);
+
+        if (await this.getObjectAsync(id)) {
+            this.log.debug(`deleting the folder '${id}' without content`);
+            await this.delObjectAsync(id, { recursive: true });
+        }
+    }
+
+    /**
      * Function to fetch dpi
      *
      * @param site name of the site
@@ -1372,6 +1450,9 @@ class Unifi extends utils.Adapter {
      */
     private async processDpi(site: string, data: UnifiDpiStats[]): Promise<void> {
         const objects = loadObjectDefinitions('dpi');
+
+        await this.deleteEmptyFolder(`${site}.dpi.by_app.app_`);
+        await this.deleteEmptyFolder(`${site}.dpi.by_cat.cat_`);
 
         // DPI data has no objects filter
         const siteData = data.filter(item => item);
@@ -1828,8 +1909,12 @@ class Unifi extends utils.Adapter {
                             }
                         }
 
-                        // Cleanup _id
-                        obj._id = obj._id.replace(FORBIDDEN_CHARS, '_').toLowerCase();
+                        // Cleanup _id. extendObject() replaces the characters that ioBroker forbids (e.g. an emoji in
+                        // the SSID) by itself, but setState() does not: the values would go to IDs without object.
+                        obj._id = obj._id
+                            .replace(FORBIDDEN_CHARS, '_')
+                            .toLowerCase()
+                            .replace(this.FORBIDDEN_CHARS, '_');
                         const objId = obj._id;
 
                         // Update object if changed
@@ -1872,17 +1957,15 @@ class Unifi extends utils.Adapter {
                         }
                         // Update state if value changed
                         if (Object.prototype.hasOwnProperty.call(obj, 'value')) {
+                            // Lists are stored as JSON, so they have to be compared as JSON too
+                            const val = (
+                                obj.value && typeof obj.value === 'object' ? JSON.stringify(obj.value) : obj.value
+                            ) as ioBroker.StateValue;
                             const oldState = await this.getStateAsync(objId);
 
-                            if (!oldState || oldState.val !== obj.value) {
-                                if (obj.value && typeof obj.value === 'object') {
-                                    await this.setStateAsync(objId, { ack: true, val: JSON.stringify(obj.value) });
-                                } else {
-                                    await this.setStateAsync(objId, {
-                                        ack: true,
-                                        val: obj.value as ioBroker.StateValue,
-                                    });
-                                }
+                            // A state without ack is an open command: confirm it even if it already has the right value
+                            if (!oldState || oldState.val !== val || !oldState.ack) {
+                                await this.setStateAsync(objId, { ack: true, val });
                             }
                         }
 

@@ -34,6 +34,8 @@ class AdapterMock extends EventEmitter {
         this.name = options.name;
         this.namespace = `${options.name}.0`;
         this.config = {};
+        // same expression as in js-controller
+        this.FORBIDDEN_CHARS = /[^._\-/ :!#$%&()+=@^{}|~\p{Ll}\p{Lu}\p{Nd}]+/gu;
         /** @type {Map<string, any>} full ID => object */
         this.objects = new Map();
         /** @type {Map<string, {val: any, ack: boolean}>} full ID => state */
@@ -81,10 +83,12 @@ class AdapterMock extends EventEmitter {
     }
 
     async getForeignObjectsAsync(pattern, type) {
-        const regExp = patternToRegExp(pattern);
+        // like js-controller: all IDs between these two, also those that do not match the pattern
+        const start = pattern.replace(/\*/g, '');
+        const end = pattern.replace(/\*/g, '\u9999');
         const result = {};
         for (const [id, obj] of this.objects) {
-            if (regExp.test(id) && (!type || obj.type === type)) {
+            if (id >= start && id <= end && (!type || obj.type === type)) {
                 result[id] = obj;
             }
         }

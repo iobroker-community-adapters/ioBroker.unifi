@@ -29,7 +29,8 @@ This adapter shows your [UniFi network](https://ui.com/) in ioBroker: which devi
    * **Authentication**: *API key* and paste the key, or *Local user* with user name and password.
    * Keep **Ignore SSL certificate errors** switched on: the consoles use a self-signed certificate.
    * The **update interval** of 60 seconds fits most networks.
-4. Switch on in the other tabs what you need (see below) and **save**. After about a minute the data appears in the objects under `unifi.0`.
+4. Switch on in the other tabs what you need (see below) and **save**.
+5. **Start the instance**: Instances → `unifi.0` → play button (a new instance is switched off). After about a minute the data appears in the objects under `unifi.0`.
 
 `info.connection` shows whether the adapter is connected; the instance is green then.
 
@@ -101,6 +102,8 @@ The traffic values are summed from hourly values of the console, so they are acc
 | `vouchers.create_vouchers` | button: create vouchers with the settings of the Vouchers tab |
 | `unifi.0.trigger_update` | button: read the data now |
 
+A button is pressed by writing `true`; `false` is ignored.
+
 Switching needs an API key or a local user with full management of UniFi Network.
 
 ## Troubleshooting
@@ -153,9 +156,16 @@ Not all data of the API is mirrored into ioBroker. To check the raw data, open t
 -->
 ### **WORK IN PROGRESS**
 - (@Schimi1983) Clients: current traffic per second (`tx_bytes-r`, `rx_bytes-r`, wired `wired-tx_bytes-r`, `wired-rx_bytes-r`), WLAN link speed in Mbit/s (`tx_rate`, `rx_rate`) and `powersave_enabled` (#71, #531)
+- (@Schimi1983) The empty folders `voucher_`, `app_` and `cat_` are no longer created without vouchers or DPI data, existing ones are deleted
 - (@Schimi1983) Short network errors (console not reachable, connection refused or closed) after a successful refresh are a warning in plain text instead of an error; an error right after the start (wrong IP address or port) or after 3 failed refreshes in a row
 - (@Schimi1983) While the UniFi Network application restarts (e.g. during an update, HTTP 502/503/504) a warning instead of an error with stack; an error only after 3 failed refreshes in a row
+- (@Schimi1983) Buttons (restart, reconnect, PoE cycle, create vouchers, trigger update) react only to `true` and are confirmed; before, `false` (e.g. when a visualization releases the button) triggered them a second time. Scripts that trigger a button with `false` have to write `true`
 - (@Schimi1983) While the UniFi Network application starts, UniFi OS may answer with an HTML page instead of data: this is a warning like HTTP 502/503 now instead of the error `data.map is not a function` (#730)
+- (@Schimi1983) Switching a WLAN or the LEDs is confirmed (`ack`) as soon as the console carried it out, PoE also if the port already has the value; before, these commands stayed unconfirmed
+- (@Schimi1983) WLANs and networks with special characters in the name (emoji, typographic apostrophe, Chinese characters): their states stayed empty and show the values now. The object IDs do not change
+- (@Schimi1983) Passwords and keys of WLANs, internet connections and VPN are no longer written to the log (log level *silly*)
+- (@Schimi1983) No error message anymore when the instance is stopped during a refresh
+- (@Schimi1983) `is_online` of the clients has the role `sensor.presence` and `up` of the internet connections the role `indicator`, so the system health page of admin no longer reports an absent phone or an unused WAN port as unreachable device
 
 ### 2.0.0 (2026-11-08)
 - (@GermanBluefox) **Breaking change:** 16 states store numbers or booleans instead of text now (PoE power/voltage/current, load average, CPU / memory / uptime of `system-stats`, port settings speed and rates, voucher duration; `full_duplex`, `isolation`, `autoneg` and `stp_port_mode` of the port settings are true/false). History adapters may reject the new type for an existing series (InfluxDB: field type conflict), and scripts that compare these states with text (e.g. `=== 'true'`) have to be adjusted. The object IDs do not change

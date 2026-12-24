@@ -1788,7 +1788,7 @@
                                             "common": {
                                                 "name": "WAN connected",
                                                 "type": "boolean",
-                                                "role": "indicator.reachable",
+                                                "role": "indicator",
                                                 "read": true,
                                                 "write": false,
                                                 "desc": ""
@@ -1981,7 +1981,7 @@
                                             "common": {
                                                 "name": "WAN connected",
                                                 "type": "boolean",
-                                                "role": "indicator.reachable",
+                                                "role": "indicator",
                                                 "read": true,
                                                 "write": false,
                                                 "desc": ""

@@ -104,6 +104,22 @@ describe('start', () => {
         sinon.assert.calledOnce(adapter.updateUnifiData);
     });
 
+    it('corrects the role of is_online also for the clients that are absent', async () => {
+        const adapter = createAdapter({ controllerIp: '127.0.0.1', controllerUsername: 'user', controllerPassword: 'secret' });
+        adapter.updateUnifiData = sinon.stub().resolves();
+        const id = 'unifi.0.default.clients.aa:bb:cc:dd:ee:01.is_online';
+        const common = { name: 'Is online', type: 'boolean', role: 'indicator.reachable' };
+        adapter.objects.set(id, { _id: id, type: 'state', common, native: {} });
+        const wanId = 'unifi.0.default.devices.aa:bb:cc:dd:ee:02.wan1.up';
+        adapter.objects.set(wanId, { _id: wanId, type: 'state', common, native: {} });
+
+        await adapter.onReady();
+
+        assert.deepStrictEqual(adapter.objects.get(id).common, { ...common, role: 'sensor.presence' });
+        assert.deepStrictEqual(adapter.objects.get(wanId).common, common);
+        sinon.assert.calledOnce(adapter.updateUnifiData);
+    });
+
     it('starts with an API key and without user', async () => {
         const adapter = await start({ controllerIp: '192.168.1.1', authMode: 'apiKey', apiKey: ' key ' });
 
@@ -128,6 +144,44 @@ describe('start', () => {
         sinon.assert.calledOnce(callback);
         assert.strictEqual(adapter.timers.size, 0);
         assert.strictEqual(adapter.stopped, true);
+    });
+
+    it('logs no error when it is stopped during a refresh', async () => {
+        const adapter = createAdapter();
+        Object.assign(adapter.update, { clients: true, blacklist: false });
+        let answer;
+        adapter.controllers.default = {
+            getSites: async () => [{ name: 'default' }],
+            getClientDevices: () => new Promise(resolve => (answer = resolve)),
+            logout: async () => {},
+        };
+        const refresh = adapter.updateUnifiData(true);
+        while (!answer) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+
+        await new Promise(resolve => adapter.onUnload(resolve));
+        answer([{ mac: 'aa:bb:cc:dd:ee:01', ip: '192.168.1.1' }]);
+        await refresh;
+
+        sinon.assert.notCalled(adapter.log.error);
+        sinon.assert.notCalled(adapter.log.warn);
+    });
+
+    it('does not log in again when the session is ended by the stop', async () => {
+        const adapter = createAdapter();
+        adapter.controllers.default = { logout: async () => {} };
+        adapter.getController = sinon.stub();
+        adapter.performUpdate = sinon.stub().callsFake(async () => {
+            await new Promise(resolve => adapter.onUnload(resolve));
+            throw new Error('api.err.LoginRequired');
+        });
+
+        await adapter.updateUnifiData();
+
+        sinon.assert.calledOnce(adapter.performUpdate);
+        sinon.assert.notCalled(adapter.log.error);
+        assert.strictEqual(adapter.timers.size, 0);
     });
 });
 
