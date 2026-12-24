@@ -83,10 +83,12 @@ class AdapterMock extends EventEmitter {
     }
 
     async getForeignObjectsAsync(pattern, type) {
-        const regExp = patternToRegExp(pattern);
+        // like js-controller: all IDs between these two, also those that do not match the pattern
+        const start = pattern.replace(/\*/g, '');
+        const end = pattern.replace(/\*/g, '\u9999');
         const result = {};
         for (const [id, obj] of this.objects) {
-            if (regExp.test(id) && (!type || obj.type === type)) {
+            if (id >= start && id <= end && (!type || obj.type === type)) {
                 result[id] = obj;
             }
         }

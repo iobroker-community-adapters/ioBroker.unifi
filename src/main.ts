@@ -1096,7 +1096,8 @@ class Unifi extends utils.Adapter {
         const objects = await this.getForeignObjectsAsync(`${this.namespace}.*.clients.*.is_online`, 'state');
 
         for (const [id, obj] of Object.entries(objects)) {
-            if (obj.common.role === 'indicator.reachable') {
+            // js-controller does not filter by the pattern, the list also contains states like "up" of the WAN ports
+            if (id.endsWith('.is_online') && obj.common.role === 'indicator.reachable') {
                 await this.extendObjectAsync(id, { common: { role: 'sensor.presence' } });
             }
         }

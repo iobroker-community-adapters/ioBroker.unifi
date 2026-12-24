@@ -189,6 +189,12 @@ describe('object definitions', () => {
         assert.deepStrictEqual(generic, []);
     });
 
+    it('has no reachability role for clients and WAN connections', () => {
+        // false is normal there (phone not at home, unused WAN port), but admin reports it as unreachable device
+        const reachable = states.filter(([, { common }]) => common.role === 'indicator.reachable').map(([key]) => key);
+        assert.deepStrictEqual(reachable, []);
+    });
+
     it('uses only the unified units', () => {
         const other = states
             .filter(([, definition]) => definition.common.unit !== undefined && !UNITS.includes(definition.common.unit))

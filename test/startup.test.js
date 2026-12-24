@@ -110,10 +110,13 @@ describe('start', () => {
         const id = 'unifi.0.default.clients.aa:bb:cc:dd:ee:01.is_online';
         const common = { name: 'Is online', type: 'boolean', role: 'indicator.reachable' };
         adapter.objects.set(id, { _id: id, type: 'state', common, native: {} });
+        const wanId = 'unifi.0.default.devices.aa:bb:cc:dd:ee:02.wan1.up';
+        adapter.objects.set(wanId, { _id: wanId, type: 'state', common, native: {} });
 
         await adapter.onReady();
 
         assert.deepStrictEqual(adapter.objects.get(id).common, { ...common, role: 'sensor.presence' });
+        assert.deepStrictEqual(adapter.objects.get(wanId).common, common);
         sinon.assert.calledOnce(adapter.updateUnifiData);
     });
 
