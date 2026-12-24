@@ -125,4 +125,4 @@ The unit tests in `test/*.test.js` load the compiled `build/main.js` with `proxy
 
 ## Release flow
 
-Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder comment; `release-script` (config in `.releaseconfig.json`) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`, ioBroker testing actions) type-checks, lints and runs `test:package`, then builds and runs `test:unit` and `test:integration` on Node 22/24/26 × Linux/Windows/macOS, and publishes to npm on version tags.
+Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder comment; `release-script` (config in `.releaseconfig.json`) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`, ioBroker testing actions) type-checks, lints and runs `test:package`, then builds and runs `test:unit` and `test:integration` on Node 22/24/26 × Linux/Windows, and publishes to npm on version tags.
