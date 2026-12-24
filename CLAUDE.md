@@ -54,7 +54,7 @@ The states are not created in code. Each `objects_<category>.json` is a tree of 
 
 - `_id`, `type`, `common`, `native`, `value` — fixed parts, or the same keys under `logic` as a **json-logic rule** evaluated against the controller data. A plain string rule is short for `{ "var": "<string>" }`.
 - `logic.has` + `logic.has_key` — children; `has_key` names the property of the data that holds their data (`_self` = the data itself). Arrays are iterated.
-- `applyJsonLogic()` walks the tree, builds each object, writes it with `extendObjectAsync` **only when it changed** (`ownObjects` cache), converts the value to `common.type` and writes the state only when the value changed.
+- `applyJsonLogic()` walks the tree, builds each object, writes it with `extendObjectAsync` **only when it changed** (`ownObjects` cache), converts the value to `common.type` and writes the state only when the value changed or the state has no `ack` (that confirms the commands of the writable states).
 
 The custom operations (`cleanupForUseAsId`, `timestampToDateTime`, `translateAppCodeToName`, …) are registered on import of `src/lib/jsonLogic.ts`. The files are read from `join(__dirname, '..', '..', 'admin', 'lib')`, i.e. relative to `build/lib` — `admin/lib` must stay in the npm package (`files`).
 

@@ -470,6 +470,8 @@ class Unifi extends utils.Adapter {
                     this.log.info(`onStateChange: override led to '${state.val}' (device: ${deviceId.val})`);
 
                     await this.controllers[site].setLEDOverride(String(deviceId.val), String(state.val));
+                    // Confirms the state now, the next refresh may be a long time away
+                    await this.fetchDevices(site);
                 } else if (idParts[5] === 'restart') {
                     this.log.info(`onStateChange: restart device '${mac}'`);
 
@@ -1872,17 +1874,15 @@ class Unifi extends utils.Adapter {
                         }
                         // Update state if value changed
                         if (Object.prototype.hasOwnProperty.call(obj, 'value')) {
+                            // Lists are stored as JSON, so they have to be compared as JSON too
+                            const val = (
+                                obj.value && typeof obj.value === 'object' ? JSON.stringify(obj.value) : obj.value
+                            ) as ioBroker.StateValue;
                             const oldState = await this.getStateAsync(objId);
 
-                            if (!oldState || oldState.val !== obj.value) {
-                                if (obj.value && typeof obj.value === 'object') {
-                                    await this.setStateAsync(objId, { ack: true, val: JSON.stringify(obj.value) });
-                                } else {
-                                    await this.setStateAsync(objId, {
-                                        ack: true,
-                                        val: obj.value as ioBroker.StateValue,
-                                    });
-                                }
+                            // A state without ack is an open command: confirm it even if it already has the right value
+                            if (!oldState || oldState.val !== val || !oldState.ack) {
+                                await this.setStateAsync(objId, { ack: true, val });
                             }
                         }
 

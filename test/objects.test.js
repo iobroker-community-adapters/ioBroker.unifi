@@ -45,6 +45,21 @@ describe('object creation', () => {
         assert.strictEqual(adapter.val('default.wlans.home_wifi.security'), 'open');
     });
 
+    it('writes lists only when they changed', async () => {
+        const dpi = apps => [{ by_app: [], by_cat: [{ cat: 5, apps }], last_updated: now }];
+
+        await adapter.processDpi('default', dpi([1, 2]));
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_5.apps'), '[1,2]');
+        const stateWrites = adapter.setStateAsync.callCount;
+
+        await adapter.processDpi('default', dpi([1, 2]));
+        assert.strictEqual(adapter.setStateAsync.callCount, stateWrites);
+
+        await adapter.processDpi('default', dpi([1]));
+        assert.strictEqual(adapter.setStateAsync.callCount, stateWrites + 1);
+        assert.strictEqual(adapter.val('default.dpi.by_cat.cat_5.apps'), '[1]');
+    });
+
     it('converts the values to the type of the state', async () => {
         await adapter.processClients('default', [client(1, { channel: '36', is_wired: 'true', hostname: 1234 })]);
 
