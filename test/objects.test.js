@@ -170,6 +170,23 @@ describe('client status', () => {
         assert.strictEqual(adapter.val(`${c}.both.is_online`), false);
     });
 
+    it('gives is_online of new and of existing clients the role sensor.presence', async () => {
+        const c = 'unifi.0.default.clients';
+        await adapter.processClients('default', [client(1)]);
+        const created = [...adapter.objects].filter(([id]) => id.endsWith('.is_online'));
+        assert.strictEqual(created.length, 1);
+        assert.strictEqual(created[0][1].common.role, 'sensor.presence');
+
+        // an absent client of an older version, and one with a role of the user
+        adapter.objects.set(`${c}.old.is_online`, { type: 'state', common: { role: 'indicator.reachable' }, native: {} });
+        adapter.objects.set(`${c}.own.is_online`, { type: 'state', common: { role: 'indicator' }, native: {} });
+
+        await adapter.updateClientRoles();
+
+        assert.strictEqual(adapter.objects.get(`${c}.old.is_online`).common.role, 'sensor.presence');
+        assert.strictEqual(adapter.objects.get(`${c}.own.is_online`).common.role, 'indicator');
+    });
+
     it('sets is_online of a new client only if the object exists', async () => {
         const c = 'unifi.0.default.clients';
         adapter.states.set(`${c}.withobject.last_seen_by_uap`, { val: timestamp(10), ack: true });

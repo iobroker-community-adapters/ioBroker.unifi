@@ -408,6 +408,8 @@ class Unifi extends utils.Adapter {
                 this.log.debug(`authentication = ${this.settings.authMode}`);
                 this.log.debug(`updateInterval = ${this.settings.updateInterval / 1000}`);
 
+                await this.updateClientRoles();
+
                 // Start main function
                 void this.updateUnifiData();
             } else {
@@ -1073,6 +1075,20 @@ class Unifi extends utils.Adapter {
                 if (blocked) {
                     this.log.debug(`client '${clientMac}' is blocked`);
                 }
+            }
+        }
+    }
+
+    /**
+     * Gives `is_online` of existing clients the role `sensor.presence`. The refresh updates only clients that the
+     * controller reports, so the objects of absent clients would keep the old role.
+     */
+    private async updateClientRoles(): Promise<void> {
+        const objects = await this.getForeignObjectsAsync(`${this.namespace}.*.clients.*.is_online`, 'state');
+
+        for (const [id, obj] of Object.entries(objects || {})) {
+            if (id.endsWith('.is_online') && obj.common.role === 'indicator.reachable') {
+                await this.extendObjectAsync(id, { common: { role: 'sensor.presence' } });
             }
         }
     }

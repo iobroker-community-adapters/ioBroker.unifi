@@ -331,7 +331,7 @@
                                 "common": {
                                     "name": "Is online",
                                     "type": "boolean",
-                                    "role": "indicator.reachable",
+                                    "role": "sensor.presence",
                                     "read": true,
                                     "write": false,
                                     "desc": "",
