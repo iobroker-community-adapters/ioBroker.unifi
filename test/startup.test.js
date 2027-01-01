@@ -5,7 +5,7 @@
 const assert = require('node:assert');
 const sinon = require('sinon');
 const { createAdapter } = require('./lib/adapterMock');
-const { NO_JSON_ANSWER } = require('../build/lib/unifiController');
+const { INCOMPLETE_ANSWER, NO_JSON_ANSWER } = require('../build/lib/unifiController');
 
 const LOGIN = { controllerIp: '192.168.1.1', controllerUsername: 'user', controllerPassword: 'secret' };
 
@@ -220,8 +220,42 @@ describe('error handling', () => {
         };
 
         assert.deepStrictEqual(loggedError(err), [
-            '[test site default] the UniFi controller answered with an internal error (500: HTTP Status 500 – Internal Server Error). The request is repeated with the next refresh.',
+            '[test site default] the UniFi controller answered with an internal error (500: HTTP Status 500 – Internal Server Error).',
         ]);
+    });
+
+    it('logs an internal error or an incomplete answer of a refresh as warning, repeated as error', () => {
+        const internal = new Error('Request failed with status code 500');
+        internal.response = { status: 500, data: '<html><title>HTTP Status 500</title></html>' };
+        const incomplete = new Error(`${INCOMPLETE_ANSWER} (181698 bytes received)`);
+        incomplete.response = { status: 200, data: undefined };
+
+        for (const [err, text] of [
+            [internal, 'the UniFi controller answered with an internal error (500: HTTP Status 500)'],
+            [incomplete, 'the UniFi controller sent an incomplete answer (181698 bytes received)'],
+        ]) {
+            adapter.log.warn.resetHistory();
+            adapter.log.error.resetHistory();
+
+            adapter.failedRequests.set('default:fetchClients', 1);
+            adapter.handleError(err, 'default', 'fetchClients');
+            sinon.assert.notCalled(adapter.log.error);
+            sinon.assert.calledOnceWithExactly(
+                adapter.log.warn,
+                `[fetchClients site default] ${text}. The request is repeated with the next refresh.`,
+            );
+
+            adapter.failedRequests.set('default:fetchClients', 3);
+            adapter.handleError(err, 'default', 'fetchClients');
+            sinon.assert.calledOnceWithExactly(
+                adapter.log.error,
+                `[fetchClients site default] ${text}, 3 refreshes in a row. Check the console.`,
+            );
+
+            // a command is not repeated
+            adapter.log.error.resetHistory();
+            assert.deepStrictEqual(loggedError(err), [`[test site default] ${text}.`]);
+        }
     });
 
     it('logs a network application that is not available (update, restart) as warning, repeated as error', () => {
@@ -265,6 +299,18 @@ describe('error handling', () => {
 
         adapter.consecutiveErrors = 3;
         assert.match(loggedError(err)[0], /did not answer within 10 s, 3 refreshes in a row/);
+    });
+
+    it('logs an answer whose connection broke off like a closed connection', () => {
+        adapter.refreshedOnce = true;
+
+        adapter.handleError(new Error('aborted'), 'default', 'fetchClients');
+
+        sinon.assert.notCalled(adapter.log.error);
+        sinon.assert.calledOnceWithExactly(
+            adapter.log.warn,
+            '[fetchClients site default] the UniFi console closed the connection. The request is repeated with the next refresh.',
+        );
     });
 
     it('explains a rejected API key', () => {

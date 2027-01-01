@@ -4,7 +4,13 @@
 import * as utils from '@iobroker/adapter-core';
 import { applyRule } from './lib/jsonLogic';
 import { collectStateIds, loadObjectDefinitions } from './lib/objectDefinitions';
-import { Controller, NO_JSON_ANSWER, type AuthMode, type ControllerOptions } from './lib/unifiController';
+import {
+    Controller,
+    INCOMPLETE_ANSWER,
+    NO_JSON_ANSWER,
+    type AuthMode,
+    type ControllerOptions,
+} from './lib/unifiController';
 import { summarizeWan, WAN_HISTORY_SECONDS, type AggregatedDashboard, type WanSummary } from './lib/wan';
 import type {
     CreatedObject,
@@ -70,7 +76,7 @@ const MAX_BACKOFF_DELAY = 15 * 60 * 1000;
 // After this time is_online is written again although it did not change. Admin reports a device without
 // a new value for 25 h as silent sensor, e.g. a phone that is not at home.
 const PRESENCE_REFRESH = 12 * 60 * 60 * 1000;
-/** From this number of failed refreshes in a row a timeout is logged as error instead of warning */
+/** From this number of failed refreshes in a row a problem that usually fixes itself is an error instead of a warning */
 const REPEATED_FAILURES = 3;
 // HTTP status of UniFi OS while the network application does not run (update, restart)
 const UNAVAILABLE_CODES = [502, 503, 504];
@@ -96,7 +102,9 @@ function networkErrorText(message: string): string | undefined {
     if (
         message.includes('ECONNRESET') ||
         message.includes('socket hang up') ||
-        message.includes('socket disconnected')
+        message.includes('socket disconnected') ||
+        // the connection ended in the middle of an answer
+        message === 'aborted'
     ) {
         return 'the UniFi console closed the connection';
     }
@@ -315,6 +323,8 @@ class Unifi extends utils.Adapter {
     private queryTimeout: ioBroker.Timeout | undefined = undefined;
     private updateInProgress = false;
     private consecutiveErrors = 0;
+    /** Failed refreshes in a row of a single request (`<site>:<method>`), the other data of these refreshes was read */
+    private failedRequests = new Map<string, number>();
     /** A refresh succeeded since the start; before that a network error is most likely a wrong IP address or port */
     private refreshedOnce = false;
     /** Endpoints the controller answered with 404 (`<site>:<method>`), skipped until the adapter restarts */
@@ -706,6 +716,8 @@ class Unifi extends utils.Adapter {
                 throw err;
             }
             failures.push(`${methodName} (${site}): ${err.message || String(err)}`);
+            const request = `${site}:${methodName}`;
+            this.failedRequests.set(request, (this.failedRequests.get(request) ?? 0) + 1);
             this.handleError(err, site, methodName);
         };
 
@@ -722,6 +734,7 @@ class Unifi extends utils.Adapter {
             } else {
                 try {
                     await this.getController(site);
+                    this.failedRequests.delete(`${site}:getController`);
                 } catch (err) {
                     clientsIncomplete = clientsIncomplete || this.update.clients === true;
                     handleFailure(err, site, 'getController');
@@ -745,6 +758,7 @@ class Unifi extends utils.Adapter {
 
                 try {
                     await this[methodName](site);
+                    this.failedRequests.delete(`${site}:${methodName}`);
                 } catch (err) {
                     clientsIncomplete = clientsIncomplete || updateKey === 'clients';
                     if (this.isNotFoundError(err)) {
@@ -783,6 +797,8 @@ class Unifi extends utils.Adapter {
         }
 
         const status = err.response?.status;
+        // 0: no refresh failed, the error belongs to a command (e.g. switching a WLAN)
+        const failedRefreshes = Math.max(this.consecutiveErrors, this.failedRequests.get(`${site}:${methodName}`) ?? 0);
         if (this.settings.authMode !== 'apiKey' && isLoginBlocked(err)) {
             // UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
             // and limits the login attempts (429 AUTHENTICATION_FAILED_LIMIT_REACHED). No stack and no Sentry report:
@@ -796,20 +812,31 @@ class Unifi extends utils.Adapter {
             // without stack and Sentry report; only repeated failures are an error.
             const prefix = logPrefix(site, methodName);
             const detail = err.message === NO_JSON_ANSWER ? NO_JSON_ANSWER : `${status}: ${errorDetail(err)}`;
-            if (this.consecutiveErrors >= REPEATED_FAILURES) {
+            if (failedRefreshes >= REPEATED_FAILURES) {
                 this.log.error(
-                    `${prefix}the UniFi Network application is still not available (${detail}), ${this.consecutiveErrors} refreshes in a row. Check the console.`,
+                    `${prefix}the UniFi Network application is still not available (${detail}), ${failedRefreshes} refreshes in a row. Check the console.`,
                 );
             } else {
                 this.log.warn(
                     `${prefix}the UniFi Network application is not available right now (${detail}), e.g. during an update or restart. The request is repeated with the next refresh.`,
                 );
             }
-        } else if (status !== undefined && status >= 500) {
-            // Internal error of the network application, e.g. the Tomcat page "HTTP Status 500 – Internal Server Error"
-            this.log.error(
-                `${logPrefix(site, methodName)}the UniFi controller answered with an internal error (${status}: ${errorDetail(err)}). The request is repeated with the next refresh.`,
-            );
+        } else if ((status !== undefined && status >= 500) || err.message.startsWith(INCOMPLETE_ANSWER)) {
+            // Internal error of the network application, e.g. the Tomcat page "HTTP Status 500 – Internal Server Error",
+            // or an answer that ends in the middle. UniFi Network 11 has both now and then in the list of the
+            // clients and the next refresh works, so a refresh gets a warning until it repeats. A command is not
+            // repeated, so it gets an error.
+            const text = err.message.startsWith(INCOMPLETE_ANSWER)
+                ? err.message
+                : `the UniFi controller answered with an internal error (${status}: ${errorDetail(err)})`;
+            const prefix = logPrefix(site, methodName);
+            if (failedRefreshes >= REPEATED_FAILURES) {
+                this.log.error(`${prefix}${text}, ${failedRefreshes} refreshes in a row. Check the console.`);
+            } else if (failedRefreshes > 0) {
+                this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
+            } else {
+                this.log.error(`${prefix}${text}.`);
+            }
         } else if (networkErrorText(err.message)) {
             // the console or the network was away for a moment (restart, update, Wi-Fi of the host …).
             // After a successful refresh that fixes itself, so it is a warning until it repeats. Before the first
@@ -820,9 +847,9 @@ class Unifi extends utils.Adapter {
                 this.log.error(
                     `${prefix}${text}. Check the IP address and port in the settings and that the console is reachable from the ioBroker host.`,
                 );
-            } else if (this.consecutiveErrors >= REPEATED_FAILURES) {
+            } else if (failedRefreshes >= REPEATED_FAILURES) {
                 this.log.error(
-                    `${prefix}${text}, ${this.consecutiveErrors} refreshes in a row. Check that the console is reachable from the ioBroker host.`,
+                    `${prefix}${text}, ${failedRefreshes} refreshes in a row. Check that the console is reachable from the ioBroker host.`,
                 );
             } else {
                 this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
@@ -832,9 +859,9 @@ class Unifi extends utils.Adapter {
             // next refresh, so it is a warning without stack and Sentry report; only repeated failures are an error.
             const seconds = Number(/\d+/.exec(err.message)?.[0]) / 1000;
             const prefix = logPrefix(site, methodName);
-            if (this.consecutiveErrors >= REPEATED_FAILURES) {
+            if (failedRefreshes >= REPEATED_FAILURES) {
                 this.log.error(
-                    `${prefix}the UniFi controller did not answer within ${seconds} s, ${this.consecutiveErrors} refreshes in a row. Check that the console is reachable and not overloaded.`,
+                    `${prefix}the UniFi controller did not answer within ${seconds} s, ${failedRefreshes} refreshes in a row. Check that the console is reachable and not overloaded.`,
                 );
             } else {
                 this.log.warn(
@@ -874,8 +901,6 @@ class Unifi extends utils.Adapter {
             this.log.error(`Error site ${site}: SSL/Certificate issue: ${err.message}`);
         } else if (err.message === 'api.err.InvalidArgs' || err.message === 'api.err.IncorrectNumberRange') {
             this.log.error(`Parameters for this call are invalid (${err.message})! Please check the parameters`);
-        } else if (err.message === 'aborted') {
-            this.log.error(`Request aborted.`);
         } else if (err.message.includes('Returned data is not in valid format')) {
             this.log.error(err.message);
         } else {
@@ -981,7 +1006,7 @@ class Unifi extends utils.Adapter {
     private async fetchSites(siteController: Controller): Promise<string[]> {
         const data = (await siteController.getSites()) as UnifiSite[] | undefined;
         if (!Array.isArray(data)) {
-            throw new Error(`fetchSites: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchSites: Returned data is not in valid format: ${toLogText(data)}`);
         }
         const sites = data.map(s => s.name);
         this.log.debug(`fetchSites: ${sites.join(',')}`);
@@ -1018,7 +1043,7 @@ class Unifi extends utils.Adapter {
     private async fetchSiteSysinfo(site: string): Promise<unknown[]> {
         const data = (await this.controllers[site].getSiteSysinfo()) as unknown[] | undefined;
         if (data === undefined) {
-            throw new Error(`fetchSiteSysinfo ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchSiteSysinfo ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchSiteSysinfo ${site}: ${data.length}`);
         this.log.silly(`fetchSiteSysinfo ${site}: ${JSON.stringify(data)}`);
@@ -1048,7 +1073,7 @@ class Unifi extends utils.Adapter {
     private async fetchClients(site: string): Promise<UnifiClient[]> {
         const data = await this.controllers[site].getClientDevices();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchClients ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchClients ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchClients ${site}: ${data.length}`);
         this.log.silly(`fetchClients ${site}: ${toLogText(data)}`);
@@ -1189,7 +1214,7 @@ class Unifi extends utils.Adapter {
     private async fetchDevices(site: string): Promise<UnifiDevice[]> {
         const data = await this.controllers[site].getAccessDevices();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchDevices ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchDevices ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchDevices ${site}: ${data.length}`);
         this.log.silly(`fetchDevices ${site}: ${toLogText(data)}`);
@@ -1226,7 +1251,7 @@ class Unifi extends utils.Adapter {
     private async fetchWlans(site: string): Promise<UnifiNamedItem[]> {
         const data = await this.controllers[site].getWLanSettings();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchWlans ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchWlans ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchWlans ${site}: ${data.length}`);
         this.log.silly(`fetchWlans ${site}: ${toLogText(data)}`);
@@ -1263,7 +1288,7 @@ class Unifi extends utils.Adapter {
     private async fetchNetworks(site: string): Promise<UnifiNamedItem[]> {
         const data = await this.controllers[site].getNetworkConf();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchNetworks ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchNetworks ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchNetworks ${site}: ${data.length}`);
         this.log.silly(`fetchNetworks ${site}: ${toLogText(data)}`);
@@ -1300,7 +1325,7 @@ class Unifi extends utils.Adapter {
     private async fetchHealth(site: string): Promise<UnifiHealth[]> {
         const data = await this.controllers[site].getHealth();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchHealth ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchHealth ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchHealth ${site}: ${data.length}`);
         this.log.silly(`fetchHealth ${site}: ${JSON.stringify(data)}`);
@@ -1337,7 +1362,7 @@ class Unifi extends utils.Adapter {
     private async fetchVouchers(site: string): Promise<UnifiVoucher[]> {
         const data = await this.controllers[site].getVouchers();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchVouchers ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchVouchers ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchVouchers ${site}: ${data.length}`);
         this.log.silly(`fetchVouchers ${site}: ${JSON.stringify(data)}`);
@@ -1427,7 +1452,7 @@ class Unifi extends utils.Adapter {
         const data = await this.controllers[site].getDPIStats();
         if (!Array.isArray(data)) {
             throw new Error(
-                `fetchDpi ${site}: Returned data is not in valid format. This option is only available for gateways!: ${JSON.stringify(data)}`,
+                `fetchDpi ${site}: Returned data is not in valid format. This option is only available for gateways!: ${toLogText(data)}`,
             );
         }
         const stats = data as UnifiDpiStats[];
@@ -1491,7 +1516,7 @@ class Unifi extends utils.Adapter {
         const data = await this.controllers[site].getDailyGatewayStats(start, end, ['lan-rx_bytes', 'lan-tx_bytes']);
         if (!Array.isArray(data)) {
             throw new Error(
-                `fetchGatewayTraffic ${site}: Returned data is not in valid format. This option is only available for gateways!: ${JSON.stringify(data)}`,
+                `fetchGatewayTraffic ${site}: Returned data is not in valid format. This option is only available for gateways!: ${toLogText(data)}`,
             );
         }
         this.log.debug(`fetchGatewayTraffic ${site}: ${data.length}`);
@@ -1566,7 +1591,7 @@ class Unifi extends utils.Adapter {
             throw err;
         }
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
-            throw new Error(`fetchWan ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchWan ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
 
         const summaries = summarizeWan(data);
@@ -1588,7 +1613,7 @@ class Unifi extends utils.Adapter {
     private async fetchAlarms(site: string): Promise<UnifiAlarm[]> {
         const data = await this.controllers[site].getAlarms();
         if (!Array.isArray(data)) {
-            throw new Error(`fetchAlarms ${site}: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`fetchAlarms ${site}: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`fetchAlarms ${site}: ${data.length}`);
         this.log.silly(`fetchAlarms ${site}: ${JSON.stringify(data)}`);
@@ -1682,7 +1707,7 @@ class Unifi extends utils.Adapter {
 
         const data = await this.controllers[site].disableWLan(wlanId, disable);
         if (!Array.isArray(data)) {
-            throw new Error(`setWlanStatus: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`setWlanStatus: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`setWlanStatus: ${data.length}`);
 
@@ -1728,7 +1753,7 @@ class Unifi extends utils.Adapter {
         // The client takes the site from the controller options, it is not a parameter
         const data = await this.controllers[site].createVouchers(minutes, count, quota, note, up, down, mbytes);
         if (!Array.isArray(data)) {
-            throw new Error(`createVouchers: Returned data is not in valid format: ${JSON.stringify(data)}`);
+            throw new Error(`createVouchers: Returned data is not in valid format: ${toLogText(data)}`);
         }
         this.log.debug(`createVouchers: ${data.length}`);
 

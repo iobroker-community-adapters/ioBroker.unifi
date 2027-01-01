@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const https = require('node:https');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { Controller, NO_JSON_ANSWER, UnifiApiError } = require('../build/lib/unifiController');
+const { Controller, INCOMPLETE_ANSWER, NO_JSON_ANSWER, UnifiApiError } = require('../build/lib/unifiController');
 
 const FIXTURES = join(__dirname, 'fixtures');
 
@@ -203,6 +203,25 @@ describe('UniFi client', () => {
             assert.ok(err instanceof UnifiApiError);
             assert.strictEqual(err.message, NO_JSON_ANSWER);
             assert.strictEqual(err.response.status, 200);
+            return true;
+        });
+    });
+
+    it('reports only the size of JSON data that ends in the middle, without the data of the clients', async () => {
+        const data = '{"meta":{"rc":"ok"},"data":[{"name":"Büro","mac":"aa:bb:cc:dd:ee:01","rssi":77';
+        server = await startServer(() => ({ data }));
+        const controller = new Controller({
+            host: '127.0.0.1',
+            port: server.port,
+            authMode: 'apiKey',
+            apiKey: 'k',
+            sslverify: false,
+        });
+
+        await assert.rejects(controller.getClientDevices(), err => {
+            assert.ok(err instanceof UnifiApiError);
+            assert.strictEqual(err.message, `${INCOMPLETE_ANSWER} (${Buffer.byteLength(data)} bytes received)`);
+            assert.deepStrictEqual(err.response, { status: 200, data: undefined });
             return true;
         });
     });
