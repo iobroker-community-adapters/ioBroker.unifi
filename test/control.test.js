@@ -62,6 +62,48 @@ describe('control states', () => {
         sinon.assert.calledOnceWithExactly(controller.setLEDOverride, 'dev1', 'off');
     });
 
+    it('confirms the LED override', async () => {
+        const id = `unifi.0.default.devices.${MAC}.led_override`;
+        adapter.states.set(`unifi.0.default.devices.${MAC}.device_id`, { val: 'dev1', ack: true });
+        adapter.states.set(id, { val: 'off', ack: false });
+
+        await write(`devices.${MAC}.led_override`, 'off');
+
+        assert.deepStrictEqual(adapter.states.get(id), { val: 'off', ack: true });
+        // the devices are not read, the states of other LEDs may still wait for their commands
+        sinon.assert.notCalled(controller.getAccessDevices);
+
+        // rejected command: the next refresh writes the value of the controller back
+        controller.setLEDOverride.rejects(new Error('api.err.NoPermission'));
+        adapter.states.set(id, { val: 'on', ack: false });
+        await write(`devices.${MAC}.led_override`, 'on');
+        assert.deepStrictEqual(adapter.states.get(id), { val: 'on', ack: false });
+        await adapter.processDevices('default', [{ mac: MAC, device_id: 'dev1', led_override: 'off' }]);
+
+        assert.deepStrictEqual(adapter.states.get(id), { val: 'off', ack: true });
+    });
+
+    it('confirms the WLAN with the value of the controller', async () => {
+        const id = 'unifi.0.default.wlans.home.enabled';
+        const wlan = { _id: 'wlan1', name: 'Home', enabled: true };
+        await adapter.processWlans('default', [wlan]);
+        controller.disableWLan = sinon.stub().resolves([{ ...wlan, enabled: false }]);
+
+        adapter.states.set(id, { val: false, ack: false });
+        await write('wlans.home.enabled', false);
+
+        sinon.assert.calledOnceWithExactly(controller.disableWLan, 'wlan1', true);
+        assert.deepStrictEqual(adapter.states.get(id), { val: false, ack: true });
+
+        // rejected command: the next refresh writes the value of the controller back
+        controller.disableWLan.rejects(new Error('api.err.NoPermission'));
+        adapter.states.set(id, { val: true, ack: false });
+        await write('wlans.home.enabled', true);
+        await adapter.processWlans('default', [{ ...wlan, enabled: false }]);
+
+        assert.deepStrictEqual(adapter.states.get(id), { val: false, ack: true });
+    });
+
     it('logs an error when the ID of the device for the LED is missing', async () => {
         await write(`devices.${MAC}.led_override`, 'off');
 
@@ -121,6 +163,45 @@ describe('control states', () => {
         sinon.assert.calledOnceWithExactly(adapter.updateUnifiData, true);
     });
 
+    it('ignores false for the buttons and confirms them', async () => {
+        adapter.updateUnifiData = sinon.stub().resolves();
+        const buttons = {
+            [`default.devices.${MAC}.restart`]: controller.restartDevice,
+            [`default.devices.${MAC}.port_table.port_3.port_poe_cycle`]: controller.powerCycleSwitchPort,
+            [`default.clients.${MAC}.reconnect`]: controller.reconnectClient,
+            'default.vouchers.create_vouchers': controller.createVouchers,
+            trigger_update: adapter.updateUnifiData,
+        };
+
+        for (const [name, command] of Object.entries(buttons)) {
+            const id = `unifi.0.${name}`;
+
+            await adapter.onStateChange(id, { val: false, ack: false });
+            sinon.assert.notCalled(command);
+            assert.strictEqual(adapter.states.has(id), false, name);
+
+            await adapter.onStateChange(id, { val: true, ack: false });
+            sinon.assert.calledOnce(command);
+            assert.deepStrictEqual(adapter.states.get(id), { val: true, ack: true }, name);
+        }
+    });
+
+    it('confirms a button also if the command failed', async () => {
+        controller.restartDevice.rejects(new Error('api.err.NoPermission'));
+
+        await write(`devices.${MAC}.restart`, true);
+
+        assert.strictEqual(adapter.states.get(`unifi.0.default.devices.${MAC}.restart`).ack, true);
+        sinon.assert.calledOnce(adapter.log.error);
+    });
+
+    it('still switches off with false', async () => {
+        await write(`clients.${MAC}.blocked`, false);
+
+        sinon.assert.calledOnce(controller.unblockClient);
+        sinon.assert.notCalled(adapter.setStateAsync);
+    });
+
     describe('PoE', () => {
         const device = poeMode => ({
             mac: MAC,
@@ -175,6 +256,18 @@ describe('control states', () => {
             sinon.assert.calledOnceWithExactly(controller.setDeviceSettingsBase, 'dev1', {
                 port_overrides: [{ port_idx: 2, poe_mode: 'auto' }],
             });
+        });
+
+        it('confirms a value that the port already has', async () => {
+            const id = `unifi.0.default.devices.${MAC}.port_table.port_3.port_poe_enabled`;
+            controller.getAccessDevices.resolves([
+                { ...device('auto'), port_table: [{ port_idx: 3, port_poe: true, poe_mode: 'auto' }] },
+            ]);
+            adapter.states.set(id, { val: true, ack: false });
+
+            await adapter.switchPoeOfPort('default', MAC, '3', true);
+
+            assert.deepStrictEqual(adapter.states.get(id), { val: true, ack: true });
         });
 
         it('warns about an unknown device', async () => {

@@ -54,7 +54,7 @@ The states are not created in code. Each `objects_<category>.json` is a tree of 
 
 - `_id`, `type`, `common`, `native`, `value` — fixed parts, or the same keys under `logic` as a **json-logic rule** evaluated against the controller data. A plain string rule is short for `{ "var": "<string>" }`.
 - `logic.has` + `logic.has_key` — children; `has_key` names the property of the data that holds their data (`_self` = the data itself). Arrays are iterated.
-- `applyJsonLogic()` walks the tree, builds each object, writes it with `extendObjectAsync` **only when it changed** (`ownObjects` cache), converts the value to `common.type` and writes the state only when the value changed.
+- `applyJsonLogic()` walks the tree, builds each object, writes it with `extendObjectAsync` **only when it changed** (`ownObjects` cache), converts the value to `common.type` and writes the state only when the value changed or the state has no `ack` (that confirms the commands of the writable states).
 
 The custom operations (`cleanupForUseAsId`, `timestampToDateTime`, `translateAppCodeToName`, …) are registered on import of `src/lib/jsonLogic.ts`. The files are read from `join(__dirname, '..', '..', 'admin', 'lib')`, i.e. relative to `build/lib` — `admin/lib` must stay in the npm package (`files`).
 
@@ -78,7 +78,7 @@ Always use `this.setTimeout` / `this.clearTimeout` (adapter-core, auto-cleared o
 
 ### Roles and units
 
-Every state in `admin/lib/objects_*.json` has a specific role of the ioBroker state roles; `state` only where none fits (`led_override`). `test/config.test.js` checks the roles, the unified units (`B`, `B/s`, `Mbit/s`, `kbit/s`, `%`, `s`, `min`, `ms`, `°C`, `W`, `V`, `mA`, `dB`, `dBm`, `MB`, `pkts/s`), writable roles and the names of the fixed channels (translated objects). `statesFilter` in `io-package.json` is the recommended selection for **new** instances (existing ones keep theirs); the tests start with empty filters (all states) in `test/lib/adapterMock.js`.
+Every state in `admin/lib/objects_*.json` has a specific role of the ioBroker state roles; `state` only where none fits (`led_override`). `indicator.reachable` is only for devices that have to be reachable, admin reports them on the system health page: `is_online` of the clients has `sensor.presence`, `up` of the WAN connections has `indicator`. `test/config.test.js` checks the roles, the unified units (`B`, `B/s`, `Mbit/s`, `kbit/s`, `%`, `s`, `min`, `ms`, `°C`, `W`, `V`, `mA`, `dB`, `dBm`, `MB`, `pkts/s`), writable roles and the names of the fixed channels (translated objects). `statesFilter` in `io-package.json` is the recommended selection for **new** instances (existing ones keep theirs); the tests start with empty filters (all states) in `test/lib/adapterMock.js`.
 
 ### Admin configuration
 
@@ -92,10 +92,11 @@ Numbers in `native` may be strings: the old admin page stored every input as tex
 
 - The client takes the site from the controller options; its methods have **no site parameter** (same as node-unifi 2). Errors have the shape of the former axios errors (`Request failed with status code <n>` + `response.status/data`, or `meta.msg` as message), `handleError()` relies on it.
 - A blocked login of the local user (`AUTHENTICATION_FAILED_ACCOUNT_LOCKED` / `AUTHENTICATION_FAILED_LIMIT_REACHED`, 429) is logged in plain text without stack/Sentry, and the next refresh waits `MAX_BACKOFF_DELAY`. HTTP 502/503/504 (network application not running, e.g. during an update) is a warning, an error only from `REPEATED_FAILURES`; other HTTP ≥ 500 of the controller is one short line (`errorDetail()`: title of the HTML page, `meta.msg` or `error.message`), no Sentry. A timeout is a warning without stack, an error only from `REPEATED_FAILURES` (3) failed refreshes in a row. Network errors (`networkErrorText()`: EHOSTUNREACH/ENETUNREACH, ECONNREFUSED, connect ETIMEDOUT, ECONNRESET/socket hang up, EAI_AGAIN) are handled the same way, but before the first successful refresh of a start (`refreshedOnce`) they are an error right away, as they most likely mean a wrong IP address or port.
-- `onUnload()` logs the local user out (max. 2 s, global timer on purpose), otherwise every restart leaves a session open on the console.
-- `FORBIDDEN_CHARS` in `src/main.ts` is applied to every created object ID.
+- `onUnload()` logs the local user out (max. 2 s, global timer on purpose), otherwise every restart leaves a session open on the console. `handleError()` logs nothing after it: a refresh that is still running fails without its controllers.
+- `FORBIDDEN_CHARS` in `src/main.ts` and then `this.FORBIDDEN_CHARS` of js-controller are applied to every created object ID. The second one is needed because `extendObject()` replaces e.g. an emoji of the SSID by itself, `setState()` does not. The order (own characters, lower case, js-controller) gives the same IDs as before, do not change it.
+- Clients, devices, WLANs and networks go to the log only with `toLogText()`, which hides passwords and keys (`SECRET_FIELD`).
 - Kept from the JS version on purpose: `createVouchers()` maps a quota of 0 to 1 and values of unexpected types are converted with `toString()` in `applyJsonLogic()`. `switchPoeOfPort()` creates a missing `port_overrides` entry with only `port_idx` and `poe_mode`.
-- `onStateChange()` calls `getController(site)` first, so commands work before the first refresh and after `resetControllers()`.
+- `onStateChange()` calls `getController(site)` first, so commands work before the first refresh and after `resetControllers()`. Buttons (`BUTTON_ID`, also for new ones) react only to `true` and are confirmed after the action.
 - Gateways get the channels `wan1`/`wan2` from `stat/device` (no extra request): ip, ipv6 (joined with the json-logic operation `join`), up, port (`port_idx`), interface (`uplink_ifname`, e.g. ppp0), speed; latency and availability only while connected. `is_uplink` is not used, it is false for the active WAN of a UDM Pro.
 - `processBlockedClients()` reads only the `blocked` states of its own site (`<site>.clients.*.blocked`) and writes changes only.
 - `updateWan` is `false` in `io-package.json` on purpose: js-controller adds missing native keys on upgrade, a default of `true` would switch it on for existing instances. `fetchWan()` skips a site after a 404 until the next start. `summarizeWan()` returns `null` for an interval the history does not cover from its start and for a direction without rates.
@@ -124,4 +125,4 @@ The unit tests in `test/*.test.js` load the compiled `build/main.js` with `proxy
 
 ## Release flow
 
-Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder comment; `release-script` (config in `.releaseconfig.json`) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`, ioBroker testing actions) type-checks, lints and runs `test:package`, then builds and runs `test:unit` and `test:integration` on Node 22/24/26 × Linux/Windows/macOS, and publishes to npm on version tags.
+Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder comment; `release-script` (config in `.releaseconfig.json`) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`, ioBroker testing actions) type-checks, lints and runs `test:package`, then builds and runs `test:unit` and `test:integration` on Node 22/24/26 × Linux/Windows, and publishes to npm on version tags.
