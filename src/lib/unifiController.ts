@@ -58,6 +58,9 @@ export class UnifiApiError extends Error {
  */
 export const NO_JSON_ANSWER = 'the answer of the network application is no JSON';
 
+/** Beginning of the error message for JSON data that ends in the middle, see `customApiRequest()` */
+export const INCOMPLETE_ANSWER = 'the UniFi controller sent an incomplete answer';
+
 /** Methods with a payload are sent as POST, unless PUT is requested (like node-unifi) */
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -183,6 +186,16 @@ export class Controller {
         }
         if (body === undefined || body === null) {
             throw new UnifiApiError('empty response data', { status: response.status, data: body });
+        }
+        if (typeof body === 'string' && /^\s*[{[]/.test(body)) {
+            // UniFi Network 11 sometimes ends a long answer, e.g. the list of the clients, in the middle of a record.
+            // The HTTP transfer itself is complete then, a broken connection is the network error `aborted`. The
+            // error contains only the size: the data has names and addresses of the clients and does not belong in
+            // the log.
+            throw new UnifiApiError(`${INCOMPLETE_ANSWER} (${Buffer.byteLength(body)} bytes received)`, {
+                status: response.status,
+                data: undefined,
+            });
         }
         if (typeof body === 'string') {
             // UniFi OS answers with an HTML page (status 200) while the network application starts, e.g. right

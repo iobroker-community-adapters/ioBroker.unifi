@@ -286,6 +286,19 @@ describe('refresh reliability', () => {
             sinon.assert.calledOnce(adapter.setClientOnlineStatus);
         });
 
+        it('counts the failures in a row of every request', async () => {
+            const clients = adapter.fetchClients.withArgs('default');
+            clients.rejects(new Error('Request failed with status code 500'));
+
+            await adapter.performUpdate();
+            await adapter.performUpdate();
+            assert.deepStrictEqual([...adapter.failedRequests], [['default:fetchClients', 2]]);
+
+            clients.resolves([]);
+            await adapter.performUpdate();
+            assert.strictEqual(adapter.failedRequests.size, 0);
+        });
+
         it('continues with the remaining sites when a site login fails', async () => {
             adapter.getController.withArgs('office').rejects(new Error('connect ETIMEDOUT'));
 
