@@ -192,8 +192,8 @@ describe('error handling', () => {
         adapter = createAdapter();
     });
 
-    const loggedError = err => {
-        adapter.handleError(err, 'default', 'test');
+    const loggedError = (err, methodName = 'test') => {
+        adapter.handleError(err, 'default', methodName);
         return adapter.log.error.getCalls().map(call => call.args[0]);
     };
 
@@ -219,8 +219,8 @@ describe('error handling', () => {
             data: '<!doctype html><html lang="en"><head><title>HTTP Status 500 – Internal Server Error</title><style>body {}</style></head><body><h1>HTTP Status 500 – Internal Server Error</h1></body></html>',
         };
 
-        assert.deepStrictEqual(loggedError(err), [
-            '[test site default] the UniFi controller answered with an internal error (500: HTTP Status 500 – Internal Server Error).',
+        assert.deepStrictEqual(loggedError(err, 'updateWlanStatus'), [
+            '[updateWlanStatus site default] the UniFi controller answered with an internal error (500: HTTP Status 500 – Internal Server Error). The command is not repeated.',
         ]);
     });
 
@@ -251,11 +251,35 @@ describe('error handling', () => {
                 adapter.log.error,
                 `[fetchClients site default] ${text}, 3 refreshes in a row. Check the console.`,
             );
-
-            // a command is not repeated
-            adapter.log.error.resetHistory();
-            assert.deepStrictEqual(loggedError(err), [`[test site default] ${text}.`]);
         }
+    });
+
+    it('logs a failed command as error, also after failed refreshes, because it is not repeated', () => {
+        adapter.refreshedOnce = true;
+        const internal = new Error('Request failed with status code 500');
+        internal.response = { status: 500, data: '<html><title>HTTP Status 500</title></html>' };
+        const unavailable = new Error('Request failed with status code 502');
+        unavailable.response = { status: 502, data: { error: { code: 502, message: 'Bad Gateway' } } };
+
+        for (const [err, text] of [
+            [internal, 'the UniFi controller answered with an internal error (500: HTTP Status 500)'],
+            [
+                unavailable,
+                'the UniFi Network application is not available right now (502: Bad Gateway), e.g. during an update or restart',
+            ],
+            [new Error(`${INCOMPLETE_ANSWER} (20 bytes received)`), `${INCOMPLETE_ANSWER} (20 bytes received)`],
+            [new Error('read ECONNRESET'), 'the UniFi console closed the connection'],
+            [new Error('timeout of 10000ms exceeded'), 'the UniFi controller did not answer within 10 s'],
+        ]) {
+            for (const consecutiveErrors of [0, 1, 5]) {
+                adapter.consecutiveErrors = consecutiveErrors;
+                adapter.log.error.resetHistory();
+                assert.deepStrictEqual(loggedError(err, 'updateWlanStatus'), [
+                    `[updateWlanStatus site default] ${text}. The command is not repeated.`,
+                ]);
+            }
+        }
+        sinon.assert.notCalled(adapter.log.warn);
     });
 
     it('logs a network application that is not available (update, restart) as warning, repeated as error', () => {
