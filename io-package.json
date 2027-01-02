@@ -69,6 +69,62 @@
         "zh-cn": "适配器现在需要 node.js >= 22\n适配器现在需要管理员 >= 7.7.22\n适配器现在需要 js-controller >= 6.0.11\n控制器会话被重用，轮询循环在出错后继续运行，`info`出现新的诊断状态 [#989]\n终端节点或站点出现故障不会再中止整个刷新\n修复了 “trigger_update” 与预定刷新重叠后轮询停止的问题\n将设置页面迁移到 JSON 配置\n修复了创建代金券的问题：自 node-unifi 2 以来，设置按错误的顺序传递\n该适配器已重构为 TypeScript。它只能从 npm 安装，不能从 GitHub 安装"
       }
     },
+    "messages": [
+      {
+        "condition": {
+          "operand": "and",
+          "rules": [
+            "oldVersion<3.0.0",
+            "newVersion>=3.0.0"
+          ]
+        },
+        "title": {
+          "en": "Version 3: new object structure",
+          "de": "Version 3: neue Objektstruktur",
+          "ru": "Версия 3: новая структура объектов",
+          "pt": "Versão 3: nova estrutura de objetos",
+          "nl": "Versie 3: nieuwe objectstructuur",
+          "fr": "Version 3 : nouvelle structure des objets",
+          "it": "Versione 3: nuova struttura degli oggetti",
+          "es": "Versión 3: nueva estructura de objetos",
+          "pl": "Wersja 3: nowa struktura obiektów",
+          "uk": "Версія 3: нова структура об'єктів",
+          "zh-cn": "版本 3：新的对象结构"
+        },
+        "text": {
+          "en": "This update changes object IDs and data types. The device objects are sorted like the official UniFi Network API (e.g. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), times are timestamps, alarms and gateway traffic are removed. Coming from version 1, 16 states also store numbers or true/false instead of text (since 2.0.0). History settings, rooms and functions are moved automatically at the first start. Scripts and visualizations with the old IDs or text comparisons must be adjusted, and history adapters (e.g. InfluxDB) may reject the new type for an existing series.",
+          "de": "Dieses Update ändert Objekt-IDs und Datentypen. Die Geräte-Objekte sind wie in der offiziellen UniFi-Network-API sortiert (z. B. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), Zeiten sind Zeitstempel, Alarme und Gateway-Traffic entfallen. Wer von Version 1 kommt: 16 Datenpunkte speichern außerdem Zahlen oder true/false statt Text (seit 2.0.0). Verlaufseinstellungen, Räume und Funktionen werden beim ersten Start automatisch übernommen. Skripte und Visualisierungen mit den alten IDs oder Textvergleichen müssen angepasst werden, und Verlaufsadapter (z. B. InfluxDB) können den neuen Typ für eine bestehende Reihe ablehnen.",
+          "ru": "Это обновление изменяет идентификаторы объектов и типы данных. Объекты устройств упорядочены как в официальном UniFi Network API (например, port_table → ports, system-stats → statistics, wan.wan → wan.wan1), время хранится как метка времени, тревоги и трафик шлюза удалены. При обновлении с версии 1: 16 состояний также хранят числа или true/false вместо текста (с 2.0.0). Настройки истории, комнаты и функции переносятся автоматически при первом запуске. Скрипты и визуализации со старыми ID или текстовыми сравнениями нужно изменить, а адаптеры истории (например, InfluxDB) могут отклонить новый тип для существующего ряда.",
+          "pt": "Esta atualização altera IDs de objetos e tipos de dados. Os objetos dos dispositivos são organizados como na API oficial UniFi Network (p. ex. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), as horas são carimbos de data/hora, os alarmes e o tráfego do gateway são removidos. Vindo da versão 1, 16 estados também guardam números ou true/false em vez de texto (desde 2.0.0). As definições de histórico, divisões e funções são transferidas automaticamente no primeiro arranque. Scripts e visualizações com os IDs antigos ou comparações de texto têm de ser ajustados, e os adaptadores de histórico (p. ex. InfluxDB) podem rejeitar o novo tipo numa série existente.",
+          "nl": "Deze update wijzigt object-ID's en gegevenstypen. De apparaatobjecten zijn geordend zoals in de officiële UniFi Network API (bijv. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), tijden zijn tijdstempels, alarmen en gateway-verkeer zijn verwijderd. Vanaf versie 1: 16 states slaan bovendien getallen of true/false op in plaats van tekst (sinds 2.0.0). Geschiedenisinstellingen, kamers en functies worden bij de eerste start automatisch overgenomen. Scripts en visualisaties met de oude ID's of tekstvergelijkingen moeten worden aangepast, en geschiedenisadapters (bijv. InfluxDB) kunnen het nieuwe type voor een bestaande reeks weigeren.",
+          "fr": "Cette mise à jour modifie les ID des objets et les types de données. Les objets des appareils sont organisés comme dans l'API officielle UniFi Network (p. ex. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), les heures sont des horodatages, les alarmes et le trafic de la passerelle sont supprimés. Depuis la version 1 : 16 états enregistrent en plus des nombres ou true/false au lieu de texte (depuis 2.0.0). Les paramètres d'historique, les pièces et les fonctions sont repris automatiquement au premier démarrage. Les scripts et visualisations utilisant les anciens ID ou des comparaisons de texte doivent être adaptés, et les adaptateurs d'historique (p. ex. InfluxDB) peuvent refuser le nouveau type pour une série existante.",
+          "it": "Questo aggiornamento modifica gli ID degli oggetti e i tipi di dati. Gli oggetti dei dispositivi sono ordinati come nell'API ufficiale UniFi Network (ad es. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), gli orari sono timestamp, allarmi e traffico del gateway sono rimossi. Provenendo dalla versione 1, 16 stati memorizzano inoltre numeri o true/false invece di testo (dalla 2.0.0). Impostazioni della cronologia, stanze e funzioni vengono trasferite automaticamente al primo avvio. Script e visualizzazioni con i vecchi ID o confronti di testo devono essere adattati e gli adattatori di cronologia (ad es. InfluxDB) possono rifiutare il nuovo tipo per una serie esistente.",
+          "es": "Esta actualización cambia los ID de los objetos y los tipos de datos. Los objetos de los dispositivos se ordenan como en la API oficial de UniFi Network (p. ej. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), las horas son marcas de tiempo y se eliminan las alarmas y el tráfico del gateway. Desde la versión 1: 16 estados además guardan números o true/false en lugar de texto (desde 2.0.0). La configuración del historial, las habitaciones y las funciones se transfieren automáticamente en el primer inicio. Los scripts y visualizaciones con los ID antiguos o comparaciones de texto deben adaptarse, y los adaptadores de historial (p. ej. InfluxDB) pueden rechazar el nuevo tipo para una serie existente.",
+          "pl": "Ta aktualizacja zmienia identyfikatory obiektów i typy danych. Obiekty urządzeń są uporządkowane jak w oficjalnym API UniFi Network (np. port_table → ports, system-stats → statistics, wan.wan → wan.wan1), czasy są znacznikami czasu, alarmy i ruch bramy zostały usunięte. Przy aktualizacji z wersji 1: 16 stanów zapisuje też liczby lub true/false zamiast tekstu (od 2.0.0). Ustawienia historii, pomieszczenia i funkcje są przenoszone automatycznie przy pierwszym uruchomieniu. Skrypty i wizualizacje ze starymi ID lub porównaniami tekstu trzeba dostosować, a adaptery historii (np. InfluxDB) mogą odrzucić nowy typ dla istniejącej serii.",
+          "uk": "Це оновлення змінює ідентифікатори об'єктів і типи даних. Об'єкти пристроїв упорядковано як в офіційному UniFi Network API (наприклад, port_table → ports, system-stats → statistics, wan.wan → wan.wan1), час зберігається як мітка часу, тривоги та трафік шлюзу видалено. Під час оновлення з версії 1: 16 станів також зберігають числа або true/false замість тексту (з 2.0.0). Налаштування історії, кімнати й функції переносяться автоматично під час першого запуску. Скрипти й візуалізації зі старими ID або текстовими порівняннями потрібно змінити, а адаптери історії (наприклад, InfluxDB) можуть відхилити новий тип для наявного ряду.",
+          "zh-cn": "此更新会更改对象 ID 和数据类型。设备对象按照官方 UniFi Network API 排列（例如 port_table → ports、system-stats → statistics、wan.wan → wan.wan1），时间改为时间戳，警报和网关流量已移除。从版本 1 升级时：另有 16 个状态改为存储数字或 true/false 而不是文本（自 2.0.0 起）。历史设置、房间和功能会在首次启动时自动迁移。使用旧 ID 或文本比较的脚本和可视化需要调整，历史适配器（例如 InfluxDB）可能会拒绝现有序列的新类型。"
+        },
+        "link": "https://github.com/iobroker-community-adapters/ioBroker.unifi#update-from-version-1-or-2",
+        "linkText": {
+          "en": "Table old → new",
+          "de": "Tabelle alt → neu",
+          "ru": "Таблица старое → новое",
+          "pt": "Tabela antigo → novo",
+          "nl": "Tabel oud → nieuw",
+          "fr": "Tableau ancien → nouveau",
+          "it": "Tabella vecchio → nuovo",
+          "es": "Tabla antiguo → nuevo",
+          "pl": "Tabela stare → nowe",
+          "uk": "Таблиця старе → нове",
+          "zh-cn": "新旧对照表"
+        },
+        "level": "warn",
+        "buttons": [
+          "agree",
+          "cancel"
+        ]
+      }
+    ],
     "titleLang": {
       "en": "UniFi Network",
       "de": "UniFi-Netzwerk",
@@ -164,11 +220,7 @@
     "updateVouchers": true,
     "updateVouchersNoUsed": false,
     "updateWlans": true,
-    "updateAlarms": false,
-    "updateAlarmsNoArchived": false,
     "updateDpi": false,
-    "updateGatewayTraffic": false,
-    "gatewayTrafficMaxDays": 7,
     "updateWan": false,
     "objectsFilter": {
       "clients": [],
@@ -202,6 +254,7 @@
         "devices.device.ip",
         "devices.device.mac",
         "devices.device.state",
+        "devices.device.unreachable",
         "devices.device.version",
         "devices.device.upgradable",
         "devices.device.uptime",
@@ -211,8 +264,8 @@
         "devices.device.overheating",
         "devices.device.led_override",
         "devices.device.restart",
-        "devices.device.system-stats.cpu",
-        "devices.device.system-stats.mem",
+        "devices.device.statistics.cpu",
+        "devices.device.statistics.mem",
         "devices.device.wan1.ip",
         "devices.device.wan1.ipv6",
         "devices.device.wan1.up",
@@ -229,20 +282,18 @@
         "devices.device.wan2.speed",
         "devices.device.wan2.latency",
         "devices.device.wan2.availability",
-        "devices.device.port_table.port.name",
-        "devices.device.port_table.port.enable",
-        "devices.device.port_table.port.speed",
-        "devices.device.port_table.port.poe_power",
-        "devices.device.port_table.port.port_poe_enabled",
-        "devices.device.port_table.port.port_poe_cycle"
+        "devices.device.ports.port.name",
+        "devices.device.ports.port.enable",
+        "devices.device.ports.port.speed",
+        "devices.device.ports.port.poe_power",
+        "devices.device.ports.port.poe_enabled",
+        "devices.device.ports.port.poe_cycle"
       ],
       "wlans": [],
       "networks": [],
       "health": [],
       "vouchers": [],
-      "alarms": [],
       "dpi": [],
-      "gateway_traffic": [],
       "wan": []
     },
     "clientsIsOnlineOffset": 30,

@@ -112,7 +112,7 @@ describe('control states', () => {
     });
 
     it('power cycles a switch port', async () => {
-        await write(`devices.${MAC}.port_table.port_3.port_poe_cycle`, true);
+        await write(`devices.${MAC}.ports.port_3.poe_cycle`, true);
 
         sinon.assert.calledOnceWithExactly(controller.powerCycleSwitchPort, MAC, '3');
     });
@@ -167,7 +167,7 @@ describe('control states', () => {
         adapter.updateUnifiData = sinon.stub().resolves();
         const buttons = {
             [`default.devices.${MAC}.restart`]: controller.restartDevice,
-            [`default.devices.${MAC}.port_table.port_3.port_poe_cycle`]: controller.powerCycleSwitchPort,
+            [`default.devices.${MAC}.ports.port_3.poe_cycle`]: controller.powerCycleSwitchPort,
             [`default.clients.${MAC}.reconnect`]: controller.reconnectClient,
             'default.vouchers.create_vouchers': controller.createVouchers,
             trigger_update: adapter.updateUnifiData,
@@ -259,7 +259,7 @@ describe('control states', () => {
         });
 
         it('confirms a value that the port already has', async () => {
-            const id = `unifi.0.default.devices.${MAC}.port_table.port_3.port_poe_enabled`;
+            const id = `unifi.0.default.devices.${MAC}.ports.port_3.poe_enabled`;
             controller.getAccessDevices.resolves([
                 { ...device('auto'), port_table: [{ port_idx: 3, port_poe: true, poe_mode: 'auto' }] },
             ]);
@@ -279,10 +279,10 @@ describe('control states', () => {
             sinon.assert.calledWithMatch(adapter.log.warn, /device aa:bb:cc:dd:ee:01 not found/);
         });
 
-        it('is triggered by the port_poe_enabled state', async () => {
+        it('is triggered by the poe_enabled state', async () => {
             adapter.switchPoeOfPort = sinon.stub().resolves();
 
-            await write(`devices.${MAC}.port_table.port_3.port_poe_enabled`, true);
+            await write(`devices.${MAC}.ports.port_3.poe_enabled`, true);
 
             sinon.assert.calledOnceWithExactly(adapter.switchPoeOfPort, 'default', MAC, '3', true);
         });
