@@ -78,6 +78,14 @@ const MAX_BACKOFF_DELAY = 15 * 60 * 1000;
 const PRESENCE_REFRESH = 12 * 60 * 60 * 1000;
 /** From this number of failed refreshes in a row a problem that usually fixes itself is an error instead of a warning */
 const REPEATED_FAILURES = 3;
+/** Methods that carry out a command (e.g. switching a WLAN). Unlike a refresh a failed command is not repeated */
+const COMMAND_METHODS = [
+    'onStateChange',
+    'updateWlanStatus',
+    'createUnifiVouchers',
+    'switchPoeOfPort',
+    'reconnectClient',
+];
 // HTTP status of UniFi OS while the network application does not run (update, restart)
 const UNAVAILABLE_CODES = [502, 503, 504];
 
@@ -797,8 +805,22 @@ class Unifi extends utils.Adapter {
         }
 
         const status = err.response?.status;
-        // 0: no refresh failed, the error belongs to a command (e.g. switching a WLAN)
+        const prefix = logPrefix(site, methodName);
+        const isCommand = methodName !== undefined && COMMAND_METHODS.includes(methodName);
         const failedRefreshes = Math.max(this.consecutiveErrors, this.failedRequests.get(`${site}:${methodName}`) ?? 0);
+
+        // A problem that usually fixes itself: no stack and no Sentry report. The next refresh reads the data again,
+        // so it is a warning until it repeats. A command is not repeated, so it is an error right away.
+        const logTemporaryError = (text: string, hint: string, repeatedText = text): void => {
+            if (isCommand) {
+                this.log.error(`${prefix}${text}. The command is not repeated.`);
+            } else if (failedRefreshes >= REPEATED_FAILURES) {
+                this.log.error(`${prefix}${repeatedText}, ${failedRefreshes} refreshes in a row. ${hint}`);
+            } else {
+                this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
+            }
+        };
+
         if (this.settings.authMode !== 'apiKey' && isLoginBlocked(err)) {
             // UniFi OS locks the local user after too many logins (403 AUTHENTICATION_FAILED_ACCOUNT_LOCKED)
             // and limits the login attempts (429 AUTHENTICATION_FAILED_LIMIT_REACHED). No stack and no Sentry report:
@@ -808,66 +830,40 @@ class Unifi extends utils.Adapter {
             );
         } else if ((status !== undefined && UNAVAILABLE_CODES.includes(status)) || err.message === NO_JSON_ANSWER) {
             // UniFi OS answers 502/503/504 while the network application is not running, e.g. during
-            // an update or a restart of the application (some minutes). That fixes itself, so it is a warning
-            // without stack and Sentry report; only repeated failures are an error.
-            const prefix = logPrefix(site, methodName);
+            // an update or a restart of the application (some minutes)
             const detail = err.message === NO_JSON_ANSWER ? NO_JSON_ANSWER : `${status}: ${errorDetail(err)}`;
-            if (failedRefreshes >= REPEATED_FAILURES) {
-                this.log.error(
-                    `${prefix}the UniFi Network application is still not available (${detail}), ${failedRefreshes} refreshes in a row. Check the console.`,
-                );
-            } else {
-                this.log.warn(
-                    `${prefix}the UniFi Network application is not available right now (${detail}), e.g. during an update or restart. The request is repeated with the next refresh.`,
-                );
-            }
+            logTemporaryError(
+                `the UniFi Network application is not available right now (${detail}), e.g. during an update or restart`,
+                'Check the console.',
+                `the UniFi Network application is still not available (${detail})`,
+            );
         } else if ((status !== undefined && status >= 500) || err.message.startsWith(INCOMPLETE_ANSWER)) {
             // Internal error of the network application, e.g. the Tomcat page "HTTP Status 500 – Internal Server Error",
-            // or an answer that ends in the middle. UniFi Network 11 has both now and then in the list of the
-            // clients and the next refresh works, so a refresh gets a warning until it repeats. A command is not
-            // repeated, so it gets an error.
-            const text = err.message.startsWith(INCOMPLETE_ANSWER)
-                ? err.message
-                : `the UniFi controller answered with an internal error (${status}: ${errorDetail(err)})`;
-            const prefix = logPrefix(site, methodName);
-            if (failedRefreshes >= REPEATED_FAILURES) {
-                this.log.error(`${prefix}${text}, ${failedRefreshes} refreshes in a row. Check the console.`);
-            } else if (failedRefreshes > 0) {
-                this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
-            } else {
-                this.log.error(`${prefix}${text}.`);
-            }
+            // or an answer that ends in the middle. UniFi Network 11 has both now and then in the list of the clients.
+            logTemporaryError(
+                err.message.startsWith(INCOMPLETE_ANSWER)
+                    ? err.message
+                    : `the UniFi controller answered with an internal error (${status}: ${errorDetail(err)})`,
+                'Check the console.',
+            );
         } else if (networkErrorText(err.message)) {
-            // the console or the network was away for a moment (restart, update, Wi-Fi of the host …).
-            // After a successful refresh that fixes itself, so it is a warning until it repeats. Before the first
-            // successful refresh it is most likely a wrong IP address or port, so it is an error right away.
-            const prefix = logPrefix(site, methodName);
-            const text = networkErrorText(err.message);
+            // the console or the network was away for a moment (restart, update, Wi-Fi of the host …). Before the
+            // first successful refresh it is most likely a wrong IP address or port, so it is an error right away.
+            const text = networkErrorText(err.message) as string;
             if (!this.refreshedOnce) {
                 this.log.error(
                     `${prefix}${text}. Check the IP address and port in the settings and that the console is reachable from the ioBroker host.`,
                 );
-            } else if (failedRefreshes >= REPEATED_FAILURES) {
-                this.log.error(
-                    `${prefix}${text}, ${failedRefreshes} refreshes in a row. Check that the console is reachable from the ioBroker host.`,
-                );
             } else {
-                this.log.warn(`${prefix}${text}. The request is repeated with the next refresh.`);
+                logTemporaryError(text, 'Check that the console is reachable from the ioBroker host.');
             }
         } else if (/^timeout of \d+ms exceeded$/.test(err.message)) {
-            // a console under load answers a request now and then too late. That fixes itself with the
-            // next refresh, so it is a warning without stack and Sentry report; only repeated failures are an error.
+            // a console under load answers a request now and then too late
             const seconds = Number(/\d+/.exec(err.message)?.[0]) / 1000;
-            const prefix = logPrefix(site, methodName);
-            if (failedRefreshes >= REPEATED_FAILURES) {
-                this.log.error(
-                    `${prefix}the UniFi controller did not answer within ${seconds} s, ${failedRefreshes} refreshes in a row. Check that the console is reachable and not overloaded.`,
-                );
-            } else {
-                this.log.warn(
-                    `${prefix}the UniFi controller did not answer within ${seconds} s. The request is repeated with the next refresh.`,
-                );
-            }
+            logTemporaryError(
+                `the UniFi controller did not answer within ${seconds} s`,
+                'Check that the console is reachable and not overloaded.',
+            );
         } else if (this.settings.authMode === 'apiKey' && status === 401) {
             this.log.error(
                 `Error site ${site}: The API key was rejected. It may be invalid, expired or deleted. Create a new one in UniFi Network → Integrations.`,
